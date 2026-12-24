@@ -65,9 +65,12 @@
   .about small { font-size: 13px; opacity: .85; }
   .card .btn[disabled] { cursor: default; }
   .card .btn.big { display: block; width: 100%; margin: 0 0 10px; font-size: 20px; padding: 14px; }
-  .modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .modes.saved { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin-bottom: 8px; }
+  .modes button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; line-height: 1.2; }
   .modes button, .menu button { font: inherit; font-size: 15px; font-weight: 700; color: #f3efe2; background: rgba(255,255,255,.07); border: 1px solid #4f6443; border-radius: 12px; padding: 11px 6px; cursor: pointer; }
-  .modes small { display: block; font-weight: 400; font-size: 11px; opacity: .65; margin-top: 1px; }
+  .modes small { display: block; font-weight: 400; font-size: 11px; line-height: 1.3; opacity: .75; margin-top: 4px; }
+  @media (max-width: 440px) { .modes { gap: 4px; } .modes button { font-size: 12px; padding: 9px 2px; } .modes small { font-size: 10px; } }
   .menu { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 8px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 0 0 12px; }
   .tabs button { font: inherit; font-size: 13px; font-weight: 600; color: #f3efe2; background: rgba(255,255,255,.07); border: 0; border-radius: 999px; padding: 7px 13px; cursor: pointer; }
@@ -3764,17 +3767,19 @@ function showMenu(afterGame) {
   modes.innerHTML = '';
   const big = (label, fn) => { const b = document.createElement('button'); b.className = 'btn big'; b.textContent = label; b.onclick = fn; modes.appendChild(b); };
   const grid = document.createElement('div'); grid.className = 'modes';
-  const small = (label, sub, fn) => { const b = document.createElement('button'); b.innerHTML = `${label}<small>${sub}</small>`; b.onclick = fn; grid.appendChild(b); };
+  const saved = document.createElement('div'); saved.className = 'modes saved';
+  const small = (label, sub, fn, row = grid) => { const b = document.createElement('button'); b.innerHTML = `<span>${label}</span><small>${sub}</small>`; b.onclick = fn; row.appendChild(b); };
   const mid = !afterGame && S && !S.over && S.started;
   if (afterGame && S && S.over && S.won) big('Keep growing this garden', () => { S.over = false; S.paused = false; S.mode = 'endless'; ov.classList.add('hide'); });
   else if (mid) big('Resume', () => { ov.classList.add('hide'); S.paused = false; });
   else big('Play', () => start('campaign', chosenType));
-  if (mid) small('Restart', 'Same mode', () => start(S.mode, chosenType));
-  if (mid || (afterGame && S && S.won)) small('Campaign', 'Four seasons', () => start('campaign', chosenType));
-  small('Daily', 'New garden each day', () => start('daily', chosenType));
-  small('Endless', 'Seasons loop', () => start('endless', chosenType));
-  small('Sandbox', 'No pests', () => start('sandbox', chosenType));
-  small('Space battle', 'Defend your plant', () => { start('sandbox', chosenType); startSpace(false); });
+  if (mid) small('Restart', 'Start this game over', () => start(S.mode, chosenType), saved);
+  if (mid || (afterGame && S && S.won)) small('Campaign', 'Beat four seasons to win', () => start('campaign', chosenType), saved);
+  small('Daily', 'Today’s map: survive the year', () => start('daily', chosenType));
+  small('Endless', 'See how long you can last', () => start('endless', chosenType));
+  small('Sandbox', 'No pests, just dig and grow', () => start('sandbox', chosenType));
+  small('Space battle', 'Dodge and blast aliens', () => { start('sandbox', chosenType); startSpace(false); });
+  if (saved.children.length) modes.appendChild(saved);
   modes.appendChild(grid);
   ov.classList.remove('hide');
   const main = modes.querySelector('.btn.big');
