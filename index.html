@@ -1409,7 +1409,7 @@ function startDeath(cause) {
   const rnd01 = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
   S.death = {
     t: 0, cause, plant, name: TYPES[last.type].name, cm: Math.floor(last.stemH / 2), secs: Math.floor(S.t), kills: S.kills,
-    leaves: [], crumbs: [], next: 0.5, shown: false, chimed: false,
+    leaves: [], crumbs: [], embers: [], next: 0.5, shown: false, chimed: false, struck: 0, rumbled: false, flashes: [], nextFlash: 5.6,
     stars: Array.from({ length: 70 }, (_, i) => [rnd01(i, 1) * VW, rnd01(i, 2) * 300, 0.6 + rnd01(i, 3) * 1.6]),
     flies: Array.from({ length: 14 }, (_, i) => [rnd01(i, 4) * VW, 300 + rnd01(i, 5) * 200, rnd01(i, 6) * 6]),
     buf: Object.assign(document.createElement('canvas'), { width: 420, height: 380 })
@@ -1430,23 +1430,45 @@ function funeralTune() {
   }
 }
 let GROUND = 470;
+const STRIKE = 2.4;                                    // when the lightning finds your plant
+const deathLayout = () => { const slim = VW < 700; return { skx: VW / 2 - (slim ? 105 : 170), stx: VW / 2 + (slim ? 138 : 175), sc: slim ? 0.66 : 0.86, H: clamp(GROUND - 190, 250, slim ? 380 : 300) }; };
+const calm = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// a zigzag of lightning from the clouds to a point, with a few forks
+function deathBolt(x, y, spread) {
+  const main = jag([x + rnd(-90, 90), -20], [x, y], spread), forks = [];
+  for (let i = 0; i < 5; i++) { const f = main[Math.floor(rnd(0.1, 0.8) * main.length)]; forks.push(jag(f, [f[0] + rnd(-130, 130), f[1] + rnd(30, 120)], 26)); }
+  return { main, forks };
+}
 function updateDeath(dt) {
   const D = S.death; D.t += dt;
-  if (D.t > 3.6 && !D.chimed) { D.chimed = true; funeralTune(); }
-  D.next -= dt;
-  if (D.next <= 0 && D.leaves.length < 90) {
-    D.next = D.t < 4 ? 0.09 : 0.45;
-    const fromPlant = D.t < 4;
-    D.leaves.push({
-      x: fromPlant ? VW / 2 + rnd(-60, 60) : rnd(0, VW), y: fromPlant ? GROUND - rnd(70, 260) : -20,
-      vy: rnd(28, 55), ph: rnd(0, 6), rot: rnd(0, 6), spin: rnd(-2.5, 2.5), size: rnd(11, 19),
-      col: ['#c9822f', '#a85a22', '#d9a93c', '#8a4b1f', '#b8702a'][Math.floor(rnd(0, 5))], floor: GROUND + rnd(-4, 60)
-    });
+  const { skx, stx, H } = deathLayout();
+  if (!D.rumbled && D.t > 0.5) { D.rumbled = true; thunder(0); }
+  if (!D.struck && D.t >= STRIKE) {                    // CRACK
+    D.struck = D.t; thunder(0);
+    D.bolt = deathBolt(skx + H * 0.12, GROUND - H * 0.92, 70);
+    D.skeleton = buildHusk(H);
+    for (let i = 0; i < 80; i++) D.leaves.push({ x: skx + rnd(-60, 60), y: GROUND - rnd(60, H * 0.95), vx: rnd(-190, 190), vy: rnd(-170, 40), ph: rnd(0, 6), rot: rnd(0, 6), spin: rnd(-5, 5), size: rnd(5, 15),
+      col: ['#3b2a1c', '#5a3a20', '#2a2420', '#8a5a26', '#6d6258'][Math.floor(rnd(0, 5))], floor: GROUND + rnd(-4, 70) });
   }
-  for (const q of D.leaves) if (q.y < q.floor) { q.ph += dt * 2.4; q.x += Math.sin(q.ph) * 46 * dt; q.y += q.vy * dt; q.rot += q.spin * dt; }
-  if (D.t > 3.8 && D.t < 6) for (let i = 0; i < 2; i++) D.crumbs.push({ x: VW / 2 + rnd(-150, 150), y: GROUND, vx: rnd(-60, 60), vy: rnd(-210, -60), r: rnd(2, 5) });
+  if (D.t > D.nextFlash) {                             // the storm moves off, still grumbling
+    D.nextFlash = D.t + rnd(3.5, 6.5);
+    D.flashes.push({ at: D.t, ...deathBolt(rnd(VW * 0.45, VW * 0.95), 420, 46) });
+    D.flashes = D.flashes.slice(-2); thunder(0.5);
+  }
+  const hot = D.struck && D.t - D.struck < 3.2;
+  if (hot && D.embers.length < 90) for (let i = 0; i < 2; i++) D.embers.push({ x: skx + rnd(-40, 60), y: GROUND - rnd(20, H * 0.9), vx: rnd(-14, 26), vy: rnd(-70, -20), life: rnd(0.8, 2.2), smoke: rand01() < 0.35 });
+  for (const e of D.embers) { e.life -= dt; e.x += (e.vx + Math.sin(D.t * 3 + e.y * 0.05) * 12) * dt; e.y += e.vy * dt; }
+  D.embers = D.embers.filter(e => e.life > 0);
+  D.next -= dt;
+  if (D.next <= 0 && D.struck && D.leaves.length < 120) {      // a few last flakes of ash
+    D.next = 0.5;
+    D.leaves.push({ x: rnd(0, VW), y: -20, vx: rnd(10, 50), vy: rnd(30, 60), ph: rnd(0, 6), rot: rnd(0, 6), spin: rnd(-2.5, 2.5), size: rnd(5, 10), col: ['#5a3a20', '#3b2a1c', '#8a5a26'][Math.floor(rnd(0, 3))], floor: GROUND + rnd(-4, 60) });
+  }
+  for (const q of D.leaves) if (q.y < q.floor) { q.ph += dt * 2.4; q.vx = (q.vx || 0) * (1 - 1.4 * dt) + 14 * dt; q.x += (q.vx + Math.sin(q.ph) * 40) * dt; q.vy += (48 - q.vy) * 1.6 * dt; q.y += q.vy * dt; q.rot += q.spin * dt; }
+  if (D.t > 3.8 && D.t < 6) for (let i = 0; i < 2; i++) D.crumbs.push({ x: stx + rnd(-100, 100), y: GROUND, vx: rnd(-60, 60), vy: rnd(-210, -60), r: rnd(2, 5) });
   for (const c of D.crumbs) { c.vy += 420 * dt; c.x += c.vx * dt; c.y += c.vy * dt; }
   D.crumbs = D.crumbs.filter(c => c.y < GROUND + 30);
+  if (D.t >= 3.9 && !D.chimed) { D.chimed = true; funeralTune(); }
   if (D.t >= END_AT && !D.shown) { D.shown = true; showEndBar(); }
 }
 function showEndBar() {
@@ -1455,23 +1477,123 @@ function showEndBar() {
   bar.hidden = false;
 }
 function drawDeadPlant(D) {
-  const wilt = clamp((D.t - 0.4) / 2.6, 0, 1), sink = clamp((D.t - 3.1) / 1.2, 0, 1);
-  if (sink >= 1) return;
-  // draw the plant off to one side, then brown and bend it
+  const wilt = clamp((D.t - 0.5) / 2, 0, 1) * 0.7, { skx, H } = deathLayout();
+  // draw the plant on its own sheet, then brown it and bend it in the wind
   const real = ctx, state = S, b = D.buf;
   ctx = b.getContext('2d');
-  S = { t: state.t + D.t, seasonIdx: wilt > 0.75 ? 3 : 2, light: 1 - wilt * 0.5, cats: [], aphids: [], defs: [], up: {}, possessed: null, rain: { on: false } };
+  S = { t: state.t + D.t, seasonIdx: 2, light: 1 - wilt * 0.6, cats: [], aphids: [], defs: [], up: {}, possessed: null, rain: { on: false } };
   try {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, b.width, b.height);
     ctx.setTransform(1.35, 0, 0, 1.35, b.width / 2, b.height - 10 - SURF * 1.35);
     D.plant.wilt = wilt; drawPlant(D.plant);
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = `rgba(112,74,34,${0.78 * wilt})`; ctx.fillRect(0, 0, b.width, b.height);
+    ctx.fillStyle = `rgba(62,44,30,${0.85 * wilt})`; ctx.fillRect(0, 0, b.width, b.height);
     ctx.globalCompositeOperation = 'source-over';
   } finally { ctx = real; S = state; }
-  ctx.save(); ctx.translate(VW / 2, GROUND); ctx.globalAlpha = 1 - sink;
-  ctx.transform(1, 0, -0.55 * wilt * wilt, 1 - 0.3 * wilt - 0.6 * sink, 0, 0);
-  ctx.drawImage(b, -b.width / 2, 10 - b.height);
+  const size = H / 270, gust = Math.sin(D.t * 6) * 0.05 + 0.1 * clamp(D.t, 0, 1.5);
+  ctx.save(); ctx.translate(skx, GROUND);
+  ctx.transform(1, 0, -gust - 0.3 * wilt * wilt, 1 - 0.12 * wilt, 0, 0);
+  ctx.drawImage(b, -b.width / 2 * size, (10 - b.height) * size, b.width * size, b.height * size);
+  ctx.restore();
+}
+// a dead, dried plant: bare crooked stems, lace leaves and a hanging seed head
+function buildHusk(H) {
+  const r = (i, k) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5453; return v - Math.floor(v); };
+  const stem = [];
+  for (let i = 0; i <= 22; i++) {
+    const u = i / 22, over = Math.max(0, u - 0.76) / 0.24;       // the top bows over
+    stem.push([Math.sin(u * 7) * H * 0.018 + Math.sin(u * 2.4) * H * 0.04 + over * over * H * 0.2, -H * (u - over * over * 0.17)]);
+  }
+  const limbs = [], leaves = [];
+  [[0.2, -1, 0.42], [0.31, 1, 0.4], [0.44, -1, 0.36], [0.54, 1, 0.31], [0.66, -1, 0.26], [0.73, 1, 0.19]].forEach(([u, side, len], n) => {
+    const [x, y] = stem[Math.round(u * 22)], L = H * len, lift = 0.75 + r(n, 1) * 0.4;
+    const b = [[x, y], [x + side * L * 0.36, y - L * 0.46 * lift], [x + side * L * 0.66, y - L * 0.4 * lift], [x + side * L * (0.78 + r(n, 2) * 0.2), y - L * (0.14 + r(n, 3) * 0.16)]];
+    limbs.push({ pts: b, w: 7.5 - n * 0.7 });
+    for (const [j, up] of [[1, -1], [2, 1]]) {
+      const [tx, ty] = b[j], l = L * (0.16 + r(n, j + 4) * 0.12);
+      const twig = [[tx, ty], [tx + side * l * 0.3, ty + up * l * 0.6], [tx + side * l * 0.75, ty + up * l * 0.85]];
+      limbs.push({ pts: twig, w: 2.6 });
+      for (let k = 0; k < 3; k++) {                    // brittle little side shoots
+        const [qx, qy] = k < 2 ? twig[1] : twig[2], q = H * (0.022 + r(n + k, j + 12) * 0.025), dir = k === 1 ? -side : side;
+        limbs.push({ pts: [[qx, qy], [qx + dir * q * 0.5, qy - q * 0.5 * up], [qx + dir * q * 1.3, qy - q * (0.5 + r(n, k + j) * 0.7) * up]], w: 1 });
+      }
+      if (r(n, j + 8) > 0.45) leaves.push({ x: twig[2][0], y: twig[2][1], a: 1.6 - side * 0.3 + r(n, j) * 0.5, s: H * (0.045 + r(n, j + 2) * 0.025), ph: n + j });
+    }
+    leaves.push({ x: b[3][0], y: b[3][1], a: Math.PI / 2 - side * (0.15 + r(n, 9) * 0.35), s: H * (0.1 - n * 0.007), ph: n * 2 });
+  });
+  const roots = [];
+  for (let n = 0; n < 7; n++) {
+    const side = n % 2 ? 1 : -1, pts = [[0, -2]];
+    let x = 0, y = 0;
+    for (let i = 1; i <= 5; i++) { x += side * (4 + r(n, i) * 22) * (n < 6 ? 1 : 0.2); y += 10 + r(n, i + 9) * 17; pts.push([x, y]); }
+    roots.push({ pts, w: 4.5 - n * 0.35 });
+    roots.push({ pts: [pts[2], [pts[2][0] - side * 18, pts[2][1] + 16], [pts[2][0] - side * 22, pts[2][1] + 36]], w: 1.6 });
+  }
+  return { H, stem, limbs, leaves, roots, head: stem[22] };
+}
+// ink: draw it as a flat shape (the black silhouette inside the lightning flash)
+function drawHusk(K, t, ink) {
+  const path = pts => {
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+    ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  };
+  const wood = (pts, w) => {
+    path(pts); ctx.strokeStyle = ink || '#2a1d14'; ctx.lineWidth = w + 3; ctx.stroke();
+    if (ink) return;
+    ctx.strokeStyle = '#cbbd9d'; ctx.lineWidth = w; ctx.stroke();
+    ctx.save(); ctx.translate(-w * 0.18, -w * 0.12); path(pts); ctx.strokeStyle = 'rgba(255,248,225,.7)'; ctx.lineWidth = w * 0.3; ctx.stroke(); ctx.restore();
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const q of K.roots) wood(q.pts, q.w);
+  for (const q of K.limbs) wood(q.pts, q.w);
+  // the main stem, thick at the foot and thin at the tip
+  for (let i = 0; i < K.stem.length - 1; i++) wood([K.stem[i], K.stem[i + 1]], 17 - i * 0.6);
+  if (!ink) {
+    ctx.strokeStyle = 'rgba(60,44,30,.7)'; ctx.lineWidth = 1.2;
+    for (let i = 1; i < K.stem.length - 2; i++) { const [x, y] = K.stem[i], w = 8 - i * 0.28; ctx.beginPath(); ctx.moveTo(x - w * 0.5, y); ctx.lineTo(x + w * 0.5, y - 2); if (i % 3 === 0) { ctx.moveTo(x - 1, y); ctx.lineTo(x + 2, y - 11); } ctx.stroke(); }
+    // where the lightning ran down it
+    ctx.beginPath(); for (let i = 18; i >= 6; i--) { const [x, y] = K.stem[i]; ctx.lineTo(x + (i % 2 ? 3.5 : -3.5), y); }
+    ctx.strokeStyle = '#140c08'; ctx.lineWidth = 3.4; ctx.stroke();
+    const glow = clamp(1 - t / 3.5, 0, 1);
+    if (glow) { ctx.strokeStyle = `rgba(255,128,36,${glow * (0.7 + 0.3 * Math.sin(t * 17))})`; ctx.lineWidth = 1.7; ctx.stroke(); }
+  }
+  // lace leaves: only the veins are left
+  for (const f of K.leaves) {
+    ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a + Math.sin(t * 2.3 + f.ph) * 0.09);
+    const s = f.s, w = s * 0.46;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(s * 0.35, -w, s * 1.1, -w * 0.8, s * 1.6, 0); ctx.bezierCurveTo(s * 1.15, w * 0.85, s * 0.35, w, 0, 0);
+    ctx.fillStyle = ink || 'rgba(176,134,78,.22)'; ctx.fill();
+    ctx.strokeStyle = ink || '#b99a6a'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(s * 0.8, -s * 0.04, s * 1.56, 0);
+    for (let i = 1; i <= 5; i++) {
+      const x = s * 0.24 * i, h = w * 0.72 * Math.sin((i / 6.2) * Math.PI);
+      for (const side of [-1, 1]) { ctx.moveTo(x, 0); ctx.quadraticCurveTo(x + s * 0.1, side * h * 0.55, x + s * 0.24, side * h); }
+      ctx.moveTo(x + s * 0.12, -h * 0.55); ctx.lineTo(x + s * 0.14, h * 0.55);
+    }
+    ctx.lineWidth = 0.9; ctx.stroke(); ctx.restore();
+  }
+  // the dried flower head, hanging
+  const [hx, hy] = K.head, R = K.H * 0.068;
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(Math.sin(t * 1.7) * 0.07 + 0.25);
+  wood([[0, 0], [R * 0.5, R * 0.3], [R * 0.6, R * 1.1]], 4.5);
+  ctx.translate(R * 0.6, R * 1.7);
+  for (let i = 0; i < 13; i++) {                      // shrivelled petals
+    const a = -0.5 + i / 12 * (Math.PI + 1), len = R * (1.1 + ((i * 7) % 5) * 0.16);
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * 0.8, Math.sin(a) * R * 0.7);
+    ctx.quadraticCurveTo(Math.cos(a) * len * 1.35, Math.sin(a) * len, Math.cos(a) * len * 0.9 + ((i % 3) - 1) * 4, Math.sin(a) * len + R * 0.75);
+    ctx.strokeStyle = ink || ['#8a5a26', '#a5762f', '#5e3d1d'][i % 3]; ctx.lineWidth = 3.2 - (i % 2); ctx.stroke();
+  }
+  ctx.fillStyle = ink || '#241710'; ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.8, 0, 0, 7); ctx.fill();
+  if (!ink) {
+    ctx.strokeStyle = '#8d7a58'; ctx.lineWidth = 2; ctx.stroke();
+    for (let i = 0; i < 40; i++) { const a = i * 2.4, d = Math.sqrt(i / 40) * R * 0.85; ctx.fillStyle = i % 7 ? '#6b5236' : '#140c08'; ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d * 0.8, 1.7, 0, 7); ctx.fill(); }
+  }
+  ctx.restore();
+}
+function placeSkeleton(D, ink) {
+  ctx.save(); ctx.translate(deathLayout().skx, GROUND); ctx.rotate(Math.sin(D.t * 1.3) * 0.012);
+  drawHusk(D.skeleton, D.t - D.struck, ink);
   ctx.restore();
 }
 function drawStone(D) {
@@ -1479,7 +1601,8 @@ function drawStone(D) {
   if (!up) return;
   const e = 1 - Math.pow(1 - up, 3), shake = up < 1 ? Math.sin(D.t * 46) * 3 : 0;
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, VW, GROUND + 2); ctx.clip();
-  ctx.translate(VW / 2 + shake, GROUND + 8 + (1 - e) * 270);
+  const { stx, sc } = deathLayout();
+  ctx.translate(stx + shake, GROUND + 8 + (1 - e) * 270 * sc); ctx.scale(sc, sc);
   const shape = (w, h) => { ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(-w, -h + w); ctx.arc(0, -h + w, w, Math.PI, 0); ctx.lineTo(w, 0); ctx.closePath(); };
   ctx.fillStyle = '#4b5058'; ctx.save(); ctx.translate(14, -6); shape(132, 262); ctx.fill(); ctx.restore();
   const g = ctx.createLinearGradient(-132, -262, 132, 0); g.addColorStop(0, '#b9bec6'); g.addColorStop(0.55, '#8b919b'); g.addColorStop(1, '#666c76');
@@ -1499,34 +1622,34 @@ function drawStone(D) {
   carve('R.I.P.', -178, 58); carve(D.name, -122, 40); carve(`grew ${D.cm} cm tall`, -86, 24); carve('gone, but rooted', -52, 20);
   ctx.textAlign = 'left'; ctx.restore();
 }
-function drawGhost(D) {
-  const t = D.t - 5.6;
-  if (t < 0) return;
-  const x = VW / 2 + 190 + Math.sin(t * 1.3) * 34, y = GROUND - 40 - Math.min(230, t * 58) + Math.sin(t * 2.2) * 8;
-  ctx.save(); ctx.translate(x, y); ctx.globalAlpha = 0.75 * clamp(t, 0, 1);
-  const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 60); g.addColorStop(0, 'rgba(210,255,225,.55)'); g.addColorStop(1, 'rgba(210,255,225,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 60, 0, 7); ctx.fill();
-  ctx.fillStyle = '#e4fff0'; ctx.beginPath(); ctx.moveTo(-18, 6); ctx.bezierCurveTo(-20, -26, 20, -26, 18, 6);
-  ctx.quadraticCurveTo(16, 28, 4, 36); ctx.quadraticCurveTo(8, 26, -2, 24); ctx.quadraticCurveTo(-18, 24, -18, 6); ctx.fill();
-  for (const side of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, -18); ctx.quadraticCurveTo(side * 26, -44, side * 30, -24); ctx.quadraticCurveTo(side * 16, -16, 0, -18); ctx.fill(); }
-  ctx.fillStyle = '#2c4636'; ctx.beginPath(); ctx.arc(-7, -2, 2.8, 0, 7); ctx.arc(7, -2, 2.8, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#2c4636'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 6, 5, 0.3, 2.84); ctx.stroke();
-  ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.ellipse(0, -36, 15, 4.5, 0, 0, 7); ctx.stroke();
-  ctx.restore();
-}
 function drawDeath() {
-  const D = S.death, t = D.t, night = clamp((t - 0.8) / 3.2, 0, 1);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const D = S.death, t = D.t, night = clamp((t - 0.2) / 2, 0, 1), { skx, stx, sc, H } = deathLayout();
+  const since = D.struck ? t - D.struck : -1, still = calm();
+  const jolt = !still && since >= 0 && since < 0.7 ? 15 * (1 - since / 0.7) : 0;
+  ctx.setTransform(1, 0, 0, 1, rnd(-jolt, jolt), rnd(-jolt, jolt));
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND);
-  sky.addColorStop(0, css(mixc([110, 176, 224], [9, 10, 34], night))); sky.addColorStop(1, css(mixc([206, 232, 240], [66, 52, 98], night)));
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, VW, VH);
-  ctx.fillStyle = '#fff'; for (const [x, y, r] of D.stars) { ctx.globalAlpha = night * 0.8; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  sky.addColorStop(0, css(mixc([110, 176, 224], [9, 10, 26], night))); sky.addColorStop(1, css(mixc([206, 232, 240], [70, 62, 92], night)));
+  ctx.fillStyle = sky; ctx.fillRect(-20, -20, VW + 40, VH + 40);
+  ctx.fillStyle = '#fff'; for (const [x, y, r] of D.stars) { ctx.globalAlpha = night * 0.35; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
   ctx.globalAlpha = 1;
   const orb = (x, y, r, col, glow) => { const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.6); g.addColorStop(0, glow); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.6, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
   if (night < 1) orb(150, 130 + night * 420, 40, '#ffb65a', 'rgba(255,150,60,.6)');
-  const my = 130 + (1 - night) * 420;
-  orb(770, my, 48, '#f3efd8', 'rgba(220,225,255,.35)');
-  ctx.fillStyle = 'rgba(160,160,150,.35)'; for (const [dx, dy, r] of [[-14, -10, 11], [16, 8, 8], [-4, 22, 6]]) { ctx.beginPath(); ctx.arc(770 + dx, my + dy, r, 0, 7); ctx.fill(); }
+  const my = 190 + (1 - night) * 420, mx = VW - 110;
+  orb(mx, my, 48, '#f3efd8', 'rgba(220,225,255,.35)');
+  ctx.fillStyle = 'rgba(160,160,150,.35)'; for (const [dx, dy, r] of [[-14, -10, 11], [16, 8, 8], [-4, 22, 6]]) { ctx.beginPath(); ctx.arc(mx + dx, my + dy, r, 0, 7); ctx.fill(); }
+  // storm clouds rolling in
+  const cloud = stormCloudSprite();
+  for (let i = 0; i < 9; i++) {
+    const w = 330 + (i % 3) * 70, x = ((i * 187 + t * (16 + (i % 4) * 9)) % (VW + w * 2)) - w, y = -70 + (i % 3) * 46;
+    ctx.globalAlpha = clamp(t / 1.2, 0, 1); ctx.drawImage(cloud, x, y, w, w * 0.48);
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const f of D.flashes) {
+    const age = t - f.at; if (age < 0 || age > 0.7) continue;
+    const a = 1 - age / 0.7;
+    ctx.fillStyle = `rgba(150,170,255,${(still ? 0.1 : 0.34) * a})`; ctx.fillRect(-20, -20, VW + 40, GROUND + 20);
+    ctx.strokeStyle = `rgba(235,240,255,${a})`; ctx.lineWidth = 2.6; boltPath(f.main); ctx.lineWidth = 1; f.forks.forEach(boltPath);
+  }
   // hills, a bare tree and an iron fence
   for (const [base, amp, col] of [[390, 34, [52, 50, 82]], [430, 24, [31, 34, 55]]]) {
     ctx.fillStyle = css(mixc([96, 150, 92], col, night)); ctx.beginPath(); ctx.moveTo(0, VH);
@@ -1539,10 +1662,10 @@ function drawDeath() {
     ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo((x + nx) / 2 + 7, (y + ny) / 2, nx, ny); ctx.stroke();
     if (depth) { branch(nx, ny, a - 0.6, len * 0.72, w * 0.62, depth - 1); branch(nx, ny, a + 0.5, len * 0.68, w * 0.62, depth - 1); }
   };
-  ctx.globalAlpha = night; branch(110, GROUND, -1.66, 105, 22, 4); ctx.globalAlpha = 1;
+  if (VW >= 700) { ctx.globalAlpha = night * 0.7; branch(70, GROUND, -1.66, 82, 16, 4); ctx.globalAlpha = 1; }
   ctx.strokeStyle = `rgba(16,14,24,${0.35 + 0.65 * night})`; ctx.lineWidth = 4;
-  for (let x = 14; x < VW; x += 34) { if (Math.abs(x - VW / 2) < 190) continue; ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, GROUND - 58); ctx.moveTo(x - 6, GROUND - 52); ctx.lineTo(x, GROUND - 66); ctx.lineTo(x + 6, GROUND - 52); ctx.stroke(); }
-  for (const [a, b] of [[0, VW / 2 - 190], [VW / 2 + 190, VW]]) { ctx.beginPath(); ctx.moveTo(a, GROUND - 40); ctx.lineTo(b, GROUND - 40); ctx.moveTo(a, GROUND - 12); ctx.lineTo(b, GROUND - 12); ctx.stroke(); }
+  for (let x = 14; x < VW; x += 34) { if (Math.abs(x - skx) < 110 || Math.abs(x - stx) < 110) continue; ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, GROUND - 58); ctx.moveTo(x - 6, GROUND - 52); ctx.lineTo(x, GROUND - 66); ctx.lineTo(x + 6, GROUND - 52); ctx.stroke(); }
+  for (const [a, b] of [[0, skx - 110], [skx + 110, stx - 110], [stx + 110, VW]]) if (b > a) { ctx.beginPath(); ctx.moveTo(a, GROUND - 40); ctx.lineTo(b, GROUND - 40); ctx.moveTo(a, GROUND - 12); ctx.lineTo(b, GROUND - 12); ctx.stroke(); }
   // little older graves behind
   for (const [x, h] of [[240, 62], [690, 74], [860, 50]]) {
     ctx.fillStyle = css(mixc([150, 156, 164], [66, 68, 92], night)); ctx.beginPath(); ctx.moveTo(x - 22, GROUND); ctx.lineTo(x - 22, GROUND - h + 22); ctx.arc(x, GROUND - h + 22, 22, Math.PI, 0); ctx.lineTo(x + 22, GROUND); ctx.fill();
@@ -1550,40 +1673,62 @@ function drawDeath() {
   }
   // the earth
   const soil = ctx.createLinearGradient(0, GROUND, 0, VH); soil.addColorStop(0, css(mixc([122, 84, 48], [52, 36, 40], night))); soil.addColorStop(1, '#170f12');
-  ctx.fillStyle = soil; ctx.fillRect(0, GROUND, VW, VH - GROUND);
+  ctx.fillStyle = soil; ctx.fillRect(-20, GROUND, VW + 40, VH - GROUND + 20);
   ctx.fillStyle = css(mixc([90, 150, 70], [38, 62, 52], night));
   for (let x = 0; x < VW; x += 13) { ctx.beginPath(); ctx.moveTo(x, GROUND + 2); ctx.lineTo(x + 4, GROUND - 8 - (x % 5) * 2); ctx.lineTo(x + 9, GROUND + 2); ctx.fill(); }
   drawStone(D);
-  drawDeadPlant(D);
   const mound = clamp((t - 3.2) / 1.2, 0, 1);
-  if (mound) { ctx.fillStyle = css(mixc([110, 76, 44], [62, 42, 42], night)); ctx.beginPath(); ctx.ellipse(VW / 2, GROUND + 22, 168, 30 * mound, 0, Math.PI, 0); ctx.ellipse(VW / 2, GROUND + 22, 168, 9, 0, 0, Math.PI); ctx.fill(); }
+  if (mound) { ctx.fillStyle = css(mixc([110, 76, 44], [62, 42, 42], night)); ctx.beginPath(); ctx.ellipse(stx, GROUND + 22, 150 * sc, 30 * mound, 0, Math.PI, 0); ctx.ellipse(stx, GROUND + 22, 150 * sc, 9, 0, 0, Math.PI); ctx.fill(); }
+  if (D.struck) placeSkeleton(D); else drawDeadPlant(D);
+  for (const e of D.embers) {
+    if (e.smoke) { ctx.fillStyle = `rgba(120,112,120,${0.16 * clamp(e.life, 0, 1)})`; ctx.beginPath(); ctx.arc(e.x, e.y, 6 + (2.2 - e.life) * 9, 0, 7); ctx.fill(); }
+    else { ctx.fillStyle = `rgba(255,${120 + Math.round(e.life * 60)},40,${clamp(e.life, 0, 1)})`; ctx.fillRect(e.x, e.y, 3, 3); }
+  }
   ctx.fillStyle = '#6a4930'; for (const c of D.crumbs) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, 7); ctx.fill(); }
   // a flower laid, a candle, and a worm coming to pay its respects
   if (t > 6) {
     ctx.globalAlpha = clamp(t - 6, 0, 1);
-    ctx.fillStyle = '#e9e1cf'; ctx.fillRect(VW / 2 - 178, GROUND - 8, 12, 30);
-    orb(VW / 2 - 172, GROUND - 18, 5 + Math.sin(t * 5) * 0.4, '#ffd56b', 'rgba(255,180,60,.55)');
-    ctx.strokeStyle = '#4f8a2a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(VW / 2 + 96, GROUND + 30); ctx.lineTo(VW / 2 + 140, GROUND + 8); ctx.stroke();
-    for (let i = 0; i < 5; i++) { ctx.fillStyle = '#e86f8f'; ctx.beginPath(); ctx.arc(VW / 2 + 140 + Math.cos(i * 1.256) * 8, GROUND + 8 + Math.sin(i * 1.256) * 8, 6, 0, 7); ctx.fill(); }
-    ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(VW / 2 + 140, GROUND + 8, 4.5, 0, 7); ctx.fill();
-    const wx = VW / 2 - 108, pts = []; for (let i = 0; i <= 26; i++) pts.push([wx - 30 + i * 2.2, GROUND + 30 - Math.sin(i / 26 * Math.PI) * 12 - (i > 18 ? (i - 18) * (2 + Math.sin(t * 2)) : 0)]);
+    ctx.fillStyle = '#e9e1cf'; ctx.fillRect(stx - 150 * sc - 6, GROUND - 8, 12, 30);
+    orb(stx - 150 * sc, GROUND - 18, 5 + Math.sin(t * 5) * 0.4, '#ffd56b', 'rgba(255,180,60,.55)');
+    ctx.strokeStyle = '#4f8a2a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(stx + 16, GROUND + 38); ctx.lineTo(stx + 60, GROUND + 18); ctx.stroke();
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = '#e86f8f'; ctx.beginPath(); ctx.arc(stx + 60 + Math.cos(i * 1.256) * 8, GROUND + 18 + Math.sin(i * 1.256) * 8, 6, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(stx + 60, GROUND + 18, 4.5, 0, 7); ctx.fill();
+    const wx = skx + 62, pts = []; for (let i = 0; i <= 26; i++) pts.push([wx - 30 + i * 2.2, GROUND + 40 - Math.sin(i / 26 * Math.PI) * 12 - (i > 18 ? (i - 18) * (2 + Math.sin(t * 2)) : 0)]);
     drawWormBody(pts);
     ctx.globalAlpha = 1;
   }
   // a crow comes to sit on the stone
   if (t > 6.4) {
-    const k = clamp((t - 6.4) / 1.3, 0, 1), x = lerp(VW + 40, VW / 2 + 62, k), y = lerp(80, GROUND - 246, k) - Math.sin(k * Math.PI) * 40;
+    const k = clamp((t - 6.4) / 1.3, 0, 1), x = lerp(VW + 40, stx + 46 * sc, k), y = lerp(80, GROUND - 246 * sc, k) - Math.sin(k * Math.PI) * 40;
     drawBird({ x, y, dir: -1, ph: t * 11, perched: k >= 1, peck: false });
     ctx.globalCompositeOperation = 'source-over';
     ctx.save(); ctx.translate(x, y); ctx.scale(-0.75, 0.75); ctx.fillStyle = 'rgba(12,10,18,.86)';
     ctx.beginPath(); ctx.ellipse(-2, 0, 15, 9, -0.15, 0, 7); ctx.ellipse(11, -7, 7, 6.5, 0, 0, 7); ctx.fill(); ctx.restore();
   }
-  drawGhost(D);
   for (const q of D.leaves) {
     ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot); ctx.scale(1, q.y < q.floor ? 0.5 + 0.5 * Math.abs(Math.cos(q.ph)) : 0.45);
     ctx.fillStyle = q.col; ctx.beginPath(); ctx.moveTo(-q.size, 0); ctx.quadraticCurveTo(0, -q.size * 0.75, q.size, 0); ctx.quadraticCurveTo(0, q.size * 0.75, -q.size, 0); ctx.fill();
     ctx.strokeStyle = 'rgba(60,30,10,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-q.size, 0); ctx.lineTo(q.size, 0); ctx.stroke();
     ctx.restore();
+  }
+  // driving rain, easing off after a while
+  const wet = clamp(t / 1, 0, 1) * (1 - 0.6 * clamp((t - 6) / 4, 0, 1));
+  ctx.strokeStyle = `rgba(185,205,240,${0.38 * wet})`; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let i = 0; i < 170 * wet; i++) { const x = (i * 97.7 - t * 130 + 4000) % (VW + 60) - 20, y = (i * 61.3 + t * 640) % (GROUND + 50); ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 20); }
+  ctx.stroke();
+  if (since >= 0 && since < 1.1) {
+    // the flash: the whole sky turns white and the skeleton stands black against it
+    const white = since < 0.16 ? 1 : since < 0.26 ? 0.35 : since < 0.34 ? 0.75 : clamp(1 - (since - 0.34) / 0.5, 0, 1) * 0.6;
+    ctx.fillStyle = `rgba(226,234,255,${(still ? 0.25 : 0.92) * white})`; ctx.fillRect(-20, -20, VW + 40, VH + 40);
+    if (white > 0.5 && !still) placeSkeleton(D, '#0b0712');
+    const a = clamp(1 - (since - 0.3) / 0.8, 0, 1);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [wide, col] of [[30, `rgba(120,140,255,${0.22 * a})`], [13, `rgba(160,180,255,${0.5 * a})`], [6, `rgba(225,235,255,${a})`], [2.4, `rgba(255,255,255,${a})`]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = wide; boltPath(D.bolt.main); ctx.lineWidth = wide * 0.4; D.bolt.forks.forEach(boltPath);
+    }
+    const q = ctx.createRadialGradient(skx + H * 0.12, GROUND - H * 0.9, 4, skx + H * 0.12, GROUND - H * 0.9, 190);
+    q.addColorStop(0, `rgba(255,240,200,${0.85 * a})`); q.addColorStop(0.35, `rgba(255,170,90,${0.3 * a})`); q.addColorStop(1, 'rgba(255,170,90,0)');
+    ctx.fillStyle = q; ctx.beginPath(); ctx.arc(skx + H * 0.12, GROUND - H * 0.9, 190, 0, 7); ctx.fill();
   }
   // drifting fog and fireflies
   for (let i = 0; i < 6; i++) {
@@ -1591,7 +1736,8 @@ function drawDeath() {
     const g = ctx.createRadialGradient(x, y, 10, x, y, 170); g.addColorStop(0, `rgba(190,190,225,${0.17 * night})`); g.addColorStop(1, 'rgba(190,190,225,0)');
     ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.34); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 170, 0, 7); ctx.fill(); ctx.restore();
   }
-  for (const [x, y, ph] of D.flies) { const fx = x + Math.sin(t * 0.7 + ph) * 26, fy = y + Math.cos(t * 0.9 + ph * 2) * 18; ctx.fillStyle = `rgba(220,255,130,${0.8 * night})`; ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 7); ctx.fill(); ctx.fillStyle = `rgba(220,255,130,${0.18 * night})`; ctx.beginPath(); ctx.arc(fx, fy, 9, 0, 7); ctx.fill(); }
+  for (const [x, y, ph] of D.flies) { const fx = x + Math.sin(t * 0.7 + ph) * 26, fy = y + Math.cos(t * 0.9 + ph * 2) * 18; const lit = night * clamp((t - 7) / 3, 0, 1); ctx.fillStyle = `rgba(220,255,130,${0.8 * lit})`; ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 7); ctx.fill(); ctx.fillStyle = `rgba(220,255,130,${0.18 * lit})`; ctx.beginPath(); ctx.arc(fx, fy, 9, 0, 7); ctx.fill(); }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (t > 4.6) {
     const k = clamp((t - 4.6) / 0.5, 0, 1);
     ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(70 + (1 - k) * 40)}px "Courier New", monospace`; ctx.globalAlpha = k;
