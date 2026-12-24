@@ -113,6 +113,17 @@
   .pick strong { font-size: 13px; }
   .pick small { font-size: 11px; line-height: 1.35; opacity: .7; }
   .pick.on { border-color: #ffe08a; box-shadow: 0 0 0 1px #ffe08a inset; }
+  .pick.up { align-items: center; text-align: center; }
+  .pick.up[disabled] { opacity: 1; }
+  .pick.up .ui { width: 68px; height: 68px; flex: none; filter: grayscale(1) brightness(1.05); opacity: .75; }
+  .pick.up .ui .rim { stroke: rgba(255,255,255,.22); stroke-width: 2; }
+  .pick.up .pips { justify-content: center; }
+  .pick.up.owned { background: rgba(143,232,106,.13); border-color: #7fbf5c; }
+  .pick.up.owned .ui { filter: none; opacity: 1; }
+  .pick.up.owned .ui .rim { stroke: #9dfb6a; stroke-width: 3; }
+  .pick.up.maxed { background: rgba(255,211,107,.18); border-color: #ffd36b; }
+  .pick.up.maxed .ui .rim { stroke: #ffd36b; stroke-width: 4; }
+  .pick.up.maxed .price { background: #ffd36b; color: #3a2602; }
   .pips { display: flex; gap: 3px; flex-wrap: wrap; }
   .pips i { width: 9px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); }
   .pips i.f { background: #ffd36b; }
@@ -292,6 +303,7 @@ const UPG = {
   orchard: { n: 'Orchard',         c: 90,  max: 5,  d: 'Fruit ripens faster' },
   picker:  { n: 'Fruit picker',    c: 150, max: 1,  d: 'Fruit is collected for you' },
   sap:     { n: 'Healing sap',     c: 90,  max: 5,  d: 'Stems heal over time' },
+  stamina: { n: 'Helper stamina',  c: 50,  max: 5,  d: 'Helpers stay much longer before heading home' },
   claws:   { n: 'Helper training',  c: 110, max: 5,  d: 'Helpers hit harder' },
   thrift:  { n: 'Happy to help',   c: 80,  max: 3,  d: 'Helpers cost less to send' },
   swat:    { n: 'Heavy swat',      c: 50,  max: 5,  d: 'Your taps hit pests harder' },
@@ -425,7 +437,7 @@ function leafGeom(p, i, P) {
 }
 
 // ---------- state ----------
-let S = null, running = false, lastT = 0, pouring = false, drag = false, target = null, mouse = null, chosenType = 'sprout';
+let S = null, running = false, lastT = 0, pouring = false, drag = false, target = null, finger = null, mouse = null, chosenType = 'sprout';
 const keys = {};
 let SAVE = { album: [] };
 try { SAVE.album = JSON.parse(localStorage.getItem('deeproots-album') || '[]'); } catch (e) {}
@@ -525,6 +537,20 @@ const GUARD = {
   ladybug: { name: 'Ladybird', prey: 'aphids' }, frog: { name: 'Frog', prey: 'caterpillars' },
   ant: { name: 'Ant', prey: 'termites, moles or grubs' }, bird: { name: 'Bird', prey: 'grasshoppers' }
 };
+// helpers stay longer with the Helper stamina upgrade, and with a star for every 5 pests zapped
+const STAR_EVERY = 5, STAR_MAX = 8, STAR_SECS = 6;
+const stars = () => Math.min(STAR_MAX, Math.floor((S.kills || 0) / STAR_EVERY));
+const stayFor = fed => (fed ? 55 : 35) * (1 + 0.35 * lv('stamina')) + STAR_SECS * stars();
+const lingerFor = () => 6 + 3 * lv('stamina') + stars();          // how long they keep watch with nothing to chase
+function checkStars() {
+  const n = stars();
+  if (n <= (S.starsSeen || 0)) return;
+  const gained = n - (S.starsSeen || 0);
+  S.starsSeen = n;
+  for (const d of S.defs) if (!d.leaving) { d.life += STAR_SECS * gained; d.max += STAR_SECS * gained; }
+  announce(`Nectar star ${n}! Helpers stay longer`);
+  for (const d of S.defs) if (!d.leaving) burst(d.x, d.y, '#ffd84a', 14);
+}
 const deployCost = k => Math.round(COST[k] * 0.4 * (1 - 0.15 * lv('thrift')));   // one job each, so cheap
 function deploy(type) {
   if (!S || S.over || S.paused || S.space) return;
@@ -549,7 +575,7 @@ function deploy(type) {
     type, x, y, hx: tp.x, hy: type === 'ant' ? tp.y : SURF - 14, cx: x, cy: y, orderT: null, orderLeft: 0, tgt: null,
     cd: 0, ang: rnd(0, 6.3), dir: -side, weak: false, atk: 0, happy: fed ? 100 : 0, lvl: fed ? 3 : 1, tun: [{ x, y }],
     patrol: null, patrolT: 0, moving: false, biteT: 0, h: 0, leap: null, tongue: null,
-    mode: type === 'ladybug' || type === 'bird' ? 'fly' : undefined, life: fed ? 34 : 22, idle: 0, leaving: false, gone: 0
+    mode: type === 'ladybug' || type === 'bird' ? 'fly' : undefined, life: stayFor(fed), max: stayFor(fed), idle: 0, leaving: false, gone: 0
   });
   burst(x, y, '#ffd36b', 12);
   announce(fed ? `Super ${G.name.toLowerCase()} on the way (fed a fruit)` : `${G.name} on the way`);
@@ -891,15 +917,16 @@ function update(dt) {
 
   // ----- root tip: move, collide with rocks and the river, dig -----
   const prevX = S.tip.x, prevY = S.tip.y;
+  if (drag && finger) target = toWorld(finger, true);      // the view moves, so ask again where the finger is
   const busy = !!S.possessed; // your input drives the guard while possessing
   const dx = busy ? 0 : (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const dy = busy ? 0 : (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
-  const sp = 55 * (1 + 0.4 * lv('speed')) * (boosted('Ca') ? 1.35 : 1);   // a young root creeps; Swift roots speeds it up
+  const sp = 70 * (1 + 0.4 * lv('speed')) * (boosted('Ca') ? 1.35 : 1);   // a young root creeps; Swift roots speeds it up
   const pushing = !busy && !!(dx || dy || (drag && target));
   if (dx || dy) { const m = Math.hypot(dx, dy); S.tip.x += dx / m * sp * dt; S.tip.y += dy / m * sp * dt; }
   else if (!busy && drag && target) {
     const ex = target.x - S.tip.x, ey = target.y - S.tip.y, d = Math.hypot(ex, ey);
-    if (d > 1) { const st = Math.min(d, sp * dt * 1.4); S.tip.x += ex / d * st; S.tip.y += ey / d * st; }
+    if (d > 3) { const st = Math.min(d, sp * dt * 1.4); S.tip.x += ex / d * st; S.tip.y += ey / d * st; }
   }
   for (let pass = 0; pass < 3; pass++) {
     S.tip.x = clamp(S.tip.x, X0 + 8, WW - 8);
@@ -1109,6 +1136,7 @@ function update(dt) {
   S.aphids = S.aphids.filter(a => !a.dead && a.hp > 0);
   S.grubs = S.grubs.filter(g => !g.dead);
   for (const m of S.termites) if (m.hp <= 0) { S.kills++; burst(m.x, m.y, '#f1e6c8', 10); m.dead = true; }
+  checkStars();
   S.termites = S.termites.filter(m => !m.dead);
   S.moles = S.moles.filter(m => !m.dead && m.hp > 0);
   if (S.hawk && S.hawk.hp <= 0) { burst(S.hawk.x, S.hawk.y, '#ffd36b', 30); S.hawk = null; }
@@ -1189,7 +1217,7 @@ function updateGuard(d, dt, SM) {
   const t = (!manual && d.orderT && alive(d.orderT)) ? d.orderT : nearestThreat(d);
   d.tgt = t;
   d.idle = t ? 0 : d.idle + dt;
-  if (d !== S.possessed && (d.idle > 1.2 || d.life <= 0) && !d.leap) { d.leaving = true; return; }
+  if (d !== S.possessed && (d.idle > lingerFor() || d.life <= 0) && !d.leap) { d.leaving = true; return; }
   const tp = t ? tpos(t) : null;
   const dist = t ? Math.hypot(tp.x - d.x, tp.y - d.y) : Infinity;
 
@@ -1608,6 +1636,8 @@ function drawStrip(L) {
   if (S.hawk) drawHawk(S.hawk);
   for (const d of S.defs) if (d.y < STRIP_WH) drawDef(d);
   for (const o of S.orbs) if (o.y < STRIP_WH) drawOrb(o);
+  drawWormHoles(1.6);
+  for (const w of S.worms) if ((w.down || (w.up && !(w.up.wait > 0))) && w.y < STRIP_WH + 40) drawStormWorm(w, 2.3);
   drawStormWorld(true);
   if (mouse && mouse.strip) drawSelection();
   const pests = surfacePests();
@@ -2027,7 +2057,7 @@ function drawBoosts(at) {
 // ---------- thunderstorms: rain and lightning feed the soil, and wash the worms up ----------
 const STORM_LEN = 21, STRIKES = [4.5, 7.6, 10.4, 13.2, 16];
 const stormDark = () => S.storm && S.storm.on ? clamp(Math.min(S.storm.t / 4, (STORM_LEN - S.storm.t) / 4), 0, 1) : 0;
-const newStorm = mode => ({ on: false, t: 0, next: mode === 'sandbox' ? 15 : rnd(60, 90), hit: 0, washedUp: false, bolts: [], nitro: [], washed: [], flash: 0, refill: 20, worms: 0 });
+const newStorm = mode => ({ on: false, t: 0, next: mode === 'sandbox' ? 15 : rnd(60, 90), hit: 0, washedUp: false, bolts: [], nitro: [], washed: [], holes: [], flash: 0, refill: 20, worms: 0 });
 function thunder(delay = 0) {
   if (!audio || !soundOn) return;
   try {
@@ -2066,11 +2096,44 @@ function zapGround(x) {
     if (!S.rocks.some(r => Math.hypot(r.x - nx, r.y - ny) < r.r + 14)) T.nitro.push({ x: nx, y: ny, x0: x, age: 0 });
   }
 }
+const BIG_WORM = 74;                       // body length of a worm on the move in a storm
 function washUp() {
-  const T = S.storm, n = Math.ceil(S.worms.length / 2);
-  const near = [...S.worms].sort((a, b) => Math.abs(a.x - (S.cam.x + VW / 2)) - Math.abs(b.x - (S.cam.x + VW / 2))).slice(0, n);
-  near.forEach((w, i) => { w.up = { dead: i % 2 === 1 }; });
+  const T = S.storm, mid = S.cam.x + VW / 2;
+  const mine = S.worms.filter(w => !w.up && !w.down).sort((a, b) => Math.abs(a.x - mid) - Math.abs(b.x - mid));
+  mine.slice(0, Math.ceil(mine.length / 2)).forEach((w, i) => { w.up = { dead: i % 2 === 1, wait: i * 0.8 }; });
+  // and a crowd stirred up from under wherever you are looking
+  for (let i = 0; i < 8; i++) {
+    const x = clamp(S.cam.x + VW * (0.08 + 0.84 * ((i * 0.618 + 0.2) % 1)), X0 + 50, WW - 50);
+    S.worms.push({ x, y: SURF + rnd(120, 400), a: -Math.PI / 2, turn: 0, ph: rnd(0, 6), trail: [], cd: 2, last: null, extra: true, up: { dead: i % 3 === 2, wait: i * 0.7 } });
+  }
   announce('The soaked soil is pushing earthworms up!');
+}
+// a worm weaving up through the soil and out, or back down again
+function moveStormWorm(w, dt) {
+  const M = w.up || w.down;
+  if (M.x0 === undefined) { M.x0 = w.x; M.y0 = w.y; M.out = 0; M.dir = rand01() < 0.5 ? -1 : 1; }
+  w.ph += dt * 6;
+  const go = (0.45 + Math.max(0, Math.sin(w.ph))) * dt;               // stretch, then pull up
+  if (w.up && w.y > SURF - 5) {
+    w.y -= 48 * go;
+    w.x = clamp(M.x0 + Math.sin((M.y0 - w.y) / 17) * 22, X0 + 24, WW - 24);
+  } else if (w.up) {                                                  // out on top
+    if (!M.out) { S.storm.holes.push({ x: w.x, t: 0 }); burst(w.x, SURF - 3, '#8a5a32', 7); }
+    M.out += 36 * go; w.x = clamp(w.x + M.dir * 36 * go, X0 + 24, WW - 24);
+    w.y = SURF - 5 - Math.abs(Math.sin(M.out / 12)) * 7;
+  } else {
+    w.y += 40 * go;
+    w.x = clamp(M.x0 + Math.sin((w.y - M.y0) / 17) * 22, X0 + 24, WW - 24);
+  }
+  const last = w.trail[w.trail.length - 1];
+  if (!last || Math.hypot(w.x - last.x, w.y - last.y) >= 4) w.trail.push({ x: w.x, y: w.y, t: S.t, used: false });
+  if (w.up && M.out >= BIG_WORM) {                                    // all of it is up: it lies there
+    w.gone = true; S.storm.washed.push({ x: w.x - M.dir * 34, dead: M.dead, t: 0, ph: w.ph, dir: M.dir, extra: w.extra });
+  }
+  if (w.down) {
+    if (w.extra) { if (w.y > SURF + 260) w.gone = true; }
+    else if (w.y > SURF + 100) { w.down = null; w.a = Math.PI / 2; w.turn = 0; }
+  }
 }
 function updateStorm(dt) {
   const T = S.storm, R = S.rain;
@@ -2080,14 +2143,14 @@ function updateStorm(dt) {
   T.bolts = T.bolts.filter(b => b.life > 0);
   if (!T.on) {
     T.next -= dt;
-    if (T.next <= 0 && !S.boss) { Object.assign(T, { on: true, t: 0, hit: 0, washedUp: false, worms: Math.max(T.worms, S.worms.length) }); announce('A thunderstorm is rolling in'); thunder(0.3); }
+    if (T.next <= 0 && !S.boss) { Object.assign(T, { on: true, t: 0, hit: 0, washedUp: false, worms: Math.max(T.worms, S.worms.filter(w => !w.extra).length) }); announce('A thunderstorm is rolling in'); thunder(0.3); }
   } else {
     T.t += dt;
     R.on = true; R.left = Math.max(R.left, 1); R.intensity = 2.6;
     S.tank = Math.min(100, S.tank + 22 * dt);
     for (const q of livePlants()) q.hyd = Math.min(100, q.hyd + 18 * dt);
     while (T.hit < STRIKES.length && T.t >= STRIKES[T.hit]) { zapGround(clamp(S.cam.x + VW * [0.7, 0.28, 0.55, 0.18, 0.82][T.hit], X0 + 60, WW - 60)); T.hit++; if (T.hit === 1) announce('Lightning puts nitrogen in the soil, and fills your water'); }
-    if (!T.washedUp && T.t >= 8.5) { T.washedUp = true; washUp(); }
+    if (!T.washedUp && T.t >= 4.5) { T.washedUp = true; washUp(); }
     if (T.t >= STORM_LEN) { T.on = false; T.next = rnd(120, 180); R.left = 1; R.intensity = 1; }
   }
   // nitrogen washes down, then waits for your root tip
@@ -2101,12 +2164,20 @@ function updateStorm(dt) {
     w.t += dt;
     if (!w.dead) {
       w.ph += dt * 5; w.x = clamp(w.x + w.dir * 7 * Math.max(0, Math.sin(w.ph)) * dt * 2, X0 + 30, WW - 30);
-      if (w.t > 13 && !T.on) { w.gone = true; S.worms.push({ x: w.x, y: SURF + 52, a: Math.PI / 2, turn: 0, ph: 0, trail: [], cd: 2, last: null }); }
+      if (w.t > 8 && !T.on) {                              // back underground, head first
+        w.gone = true;
+        const head = w.x + w.dir * 30, trail = [];
+        for (let k = 68; k >= 0; k -= 4) trail.push({ x: head - w.dir * k, y: SURF - 5, t: S.t, used: false });
+        S.worms.push({ x: head, y: SURF - 5, a: Math.PI / 2, turn: 0, ph: w.ph, trail, cd: 2, last: null, extra: w.extra, down: {} });
+        T.holes.push({ x: head, t: 0 });
+      }
     } else if (w.t > 18) { w.gone = true; S.nut += 15; note(w.x, SURF - 20, '+15 compost'); burst(w.x, SURF - 4, '#c9e88a', 8); }
   }
   T.washed = T.washed.filter(w => !w.gone);
+  for (const h of T.holes) h.t += dt;
+  T.holes = T.holes.filter(h => h.t < 22);
   // new worms slowly move in to replace the ones lost
-  if (!T.on && S.worms.length + T.washed.filter(w => !w.dead).length < T.worms) {
+  if (!T.on && S.worms.filter(w => !w.extra).length + T.washed.filter(w => !w.dead && !w.extra).length < T.worms) {
     T.refill -= dt;
     if (T.refill <= 0) { T.refill = 20; addWorm(S, rnd(Math.max(X0 + 60, MID - 900), Math.min(WW - 60, MID + 900)), SURF + rnd(90, 500)); }
   }
@@ -2217,13 +2288,8 @@ function updateWorms(dt) {
   S.wormTip = { x: S.tip.x, y: S.tip.y };
   for (const w of S.worms) {
     w.cd = Math.max(0, w.cd - dt);
-    if (w.up) {                                      // flooded out: head for the surface
-      w.ph += dt * 6; w.y -= (40 + 60 * Math.max(0, Math.sin(w.ph))) * dt; w.x = clamp(w.x + Math.sin(w.ph * 0.6) * 14 * dt, X0 + 24, WW - 24);
-      const last = w.trail[w.trail.length - 1];
-      if (!last || Math.hypot(w.x - last.x, w.y - last.y) >= 4) w.trail.push({ x: w.x, y: w.y, t: S.t, used: false });
-      if (w.y <= SURF + 3) { w.gone = true; S.storm.washed.push({ x: w.x, dead: w.up.dead, t: 0, ph: w.ph, dir: rand01() < 0.5 ? -1 : 1 }); }
-      continue;
-    }
+    if (w.up && w.up.wait > 0) { w.up.wait -= dt; if (w.extra) continue; }   // not its turn yet
+    else if (w.up || w.down) { moveStormWorm(w, dt); continue; }
     crawlWorm(S, w, dt, S.t);
     // your root tip pushes through a worm's tunnel
     if (tipMoved && w.cd <= 0 && w.trail.some(q => !q.used && Math.hypot(q.x - S.tip.x, q.y - S.tip.y) < 9)) {
@@ -2245,30 +2311,58 @@ function drawWormTrails() {
       const age = (S.t - tr[i].t) / WORM_FADE, a = clamp(1 - age, 0, 1);
       for (const [col, wide] of [[`rgba(32,18,8,${0.6 * a})`, 10], [`rgba(196,152,110,${(tr[i].used ? 0.08 : 0.28) * a})`, 4]]) {
         ctx.strokeStyle = col; ctx.lineWidth = wide; ctx.beginPath();
-        for (let j = i; j <= Math.min(i + 6, tr.length - 1); j++) ctx.lineTo(tr[j].x, tr[j].y);
+        let pen = false;
+        for (let j = i; j <= Math.min(i + 6, tr.length - 1); j++) {
+          if (tr[j].y < SURF + 2) { pen = false; continue; }
+          if (pen) ctx.lineTo(tr[j].x, tr[j].y); else ctx.moveTo(tr[j].x, tr[j].y);
+          pen = true;
+        }
         ctx.stroke();
       }
     }
   }
 }
-function drawWorms() {
-  for (const w of S.worms) {
-    if (w.x < S.cam.x - 80 || w.x > S.cam.x + VW + 80 || w.y < S.cam.y - 80 || w.y > S.cam.y + VH + 80) continue;
-    // the body follows the path just dug, head first
-    const stretch = 46 + 14 * Math.sin(w.ph), pts = [[w.x, w.y]];
-    let len = 0, prev = { x: w.x, y: w.y };
-    for (let i = w.trail.length - 1; i >= 0 && len < stretch; i--) {
-      const q = w.trail[i], d = Math.hypot(q.x - prev.x, q.y - prev.y);
-      if (d < 0.5) continue;
-      for (let k = 2; k <= d && len < stretch; k += 2) { pts.push([lerp(prev.x, q.x, k / d), lerp(prev.y, q.y, k / d)]); len += 2; }
-      prev = q;
-    }
-    if (pts.length > 4) drawWormBody(pts.reverse());
+// the body follows the path just travelled, head first
+function wormPoints(w, stretch) {
+  const pts = [[w.x, w.y]];
+  let len = 0, prev = { x: w.x, y: w.y };
+  for (let i = w.trail.length - 1; i >= 0 && len < stretch; i--) {
+    const q = w.trail[i], d = Math.hypot(q.x - prev.x, q.y - prev.y);
+    if (d < 0.5) continue;
+    for (let k = 2; k <= d && len < stretch; k += 2) { pts.push([lerp(prev.x, q.x, k / d), lerp(prev.y, q.y, k / d)]); len += 2; }
+    prev = q;
+  }
+  return pts.reverse();
+}
+function drawWormHoles(k = 1) {
+  for (const h of (S.storm && S.storm.holes) || []) {
+    if (h.x < S.cam.x - 40 || h.x > S.cam.x + viewW + 40) continue;
+    ctx.globalAlpha = clamp((22 - h.t) / 5, 0, 1);
+    ctx.fillStyle = '#6b4526'; ctx.beginPath(); ctx.ellipse(h.x, SURF, 15 * k, 6 * k, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#1a0f07'; ctx.beginPath(); ctx.ellipse(h.x, SURF - 2 * k, 8 * k, 3 * k, 0, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }
-function drawWormBody(pts, pal = ['#6d3b36', '#c87468', '#e3a08c', 'rgba(255,205,190,.55)']) {
+function drawStormWorm(w, girth) {
+  const pts = wormPoints(w, BIG_WORM);
+  if (pts.length < 5) return;
+  if (w.down && w.extra) ctx.globalAlpha = clamp((SURF + 260 - w.y) / 80, 0, 1);
+  drawWormBody(pts, undefined, girth);
+  ctx.globalAlpha = 1;
+}
+function drawWorms() {
+  drawWormHoles();
+  for (const w of S.worms) {
+    if (w.x < S.cam.x - 100 || w.x > S.cam.x + VW + 100 || w.y < S.cam.y - 100 || w.y > S.cam.y + VH + 100) continue;
+    if (w.down || (w.up && !(w.up.wait > 0))) { drawStormWorm(w, 1.45); continue; }
+    if (w.extra) continue;
+    const pts = wormPoints(w, 46 + 14 * Math.sin(w.ph));
+    if (pts.length > 4) drawWormBody(pts);
+  }
+}
+function drawWormBody(pts, pal = ['#6d3b36', '#c87468', '#e3a08c', 'rgba(255,205,190,.55)'], girth = 1) {
   const n = pts.length - 1;
-  const rad = i => { const u = i / n; return (u > 0.55 && u < 0.68 ? 4.9 : 4.1) * Math.min(1, 0.35 + Math.sin(Math.PI * clamp(u, 0.04, 0.95))); };
+  const rad = i => { const u = i / n; return (u > 0.55 && u < 0.68 ? 4.9 : 4.1) * girth * Math.min(1, 0.35 + Math.sin(Math.PI * clamp(u, 0.04, 0.95))); };
   const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
   pts.forEach(([x, y], i) => dot(x, y, rad(i) + 1, pal[0]));
   pts.forEach(([x, y], i) => dot(x, y, rad(i), i / n > 0.55 && i / n < 0.68 ? pal[2] : pal[1]));
@@ -2519,28 +2613,53 @@ function drawTreasure(t) {
     ctx.beginPath(); for (let i = 0; i < 26; i++) { const a = i * 0.45, r = 1 + i * 0.4; ctx.lineTo(t.x + Math.cos(a) * r, y + Math.sin(a) * r * 0.8); } ctx.stroke();
   }
 }
-function tunnelPath(pts) {
+function tunnelPath(pts, from, to, y0, y1) {
   ctx.beginPath();
   let prev = null;
-  for (const p of pts) {
-    if (p.y < S.cam.y - 80 || p.y > S.cam.y + VH + 80) { prev = null; continue; }
+  for (let i = from; i < to; i++) {
+    const p = pts[i];
+    if (p.y < y0 || p.y > y1) { prev = null; continue; }
     if (p.par) { if (p.par !== prev) ctx.moveTo(p.par.x, p.par.y); ctx.lineTo(p.x, p.y); }
     else { ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.01, p.y); }
     prev = p;
   }
 }
+// the six coats of a tunnel: shadow, wall, hollow, floor, root and its shine
+const COATS = [['rgba(20,10,4,0.55)', 34], ['#4a2e19', 26], ['#1a0f07', 17], ['#2b1a0e', 9], ['#c99a68', 4], ['rgba(255,230,190,.35)', 1.3, -1.5]];
+function paintTunnels(pts, from, to, y0, y1, tail) {
+  ctx.lineJoin = 'round'; ctx.lineCap = tail ? 'butt' : 'round';       // butt, so the new stretch joins the old cleanly
+  const end = pts[to - 1];
+  for (const [col, w, off = 0] of COATS) {
+    ctx.translate(off, off);
+    tunnelPath(pts, from, to, y0, y1); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+    if (tail) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(end.x, end.y, w / 2, 0, 7); ctx.fill(); }
+    ctx.translate(-off, -off);
+  }
+}
+// Long roots are slow to paint, so the older stretch is painted onto its own sheet and reused.
+const PAD = 200, FRESH = 24, JOIN = 8, REDO = 90;
+let sheet = null;
+function drawRootTunnels(tr) {
+  const n = tr.length, res = Math.ceil((S.zoom || 1) * 4) / 4;
+  if (n < 200) { paintTunnels(tr, 0, n, S.cam.y - 80, S.cam.y + VH + 80); return; }
+  const stale = !sheet || sheet.trail !== tr || sheet.res !== res || sheet.w !== VW || sheet.h !== VH
+    || n < sheet.upto || n - sheet.upto > REDO || Math.abs(S.cam.x - sheet.x) > PAD - 40 || Math.abs(S.cam.y - sheet.y) > PAD - 40;
+  if (stale) {
+    const c = sheet ? sheet.c : document.createElement('canvas');
+    const cw = Math.round((VW + PAD * 2) * res), ch = Math.round((VH + PAD * 2) * res);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const g = c.getContext('2d'), main = ctx;
+    sheet = { c, trail: tr, res, w: VW, h: VH, x: S.cam.x, y: S.cam.y, upto: n - FRESH };
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
+    g.setTransform(res, 0, 0, res, -(S.cam.x - PAD) * res, -(S.cam.y - PAD) * res);
+    ctx = g; paintTunnels(tr, 0, sheet.upto, S.cam.y - PAD - 40, S.cam.y + VH + PAD + 40); ctx = main;
+  }
+  ctx.drawImage(sheet.c, sheet.x - PAD, sheet.y - PAD, sheet.w + PAD * 2, sheet.h + PAD * 2);
+  paintTunnels(tr, sheet.upto - JOIN, n, S.cam.y - 80, S.cam.y + VH + 80, true);
+}
 function drawTunnels() {
   const tr = S.trail;
-  if (tr.length > 1) {
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    tunnelPath(tr); ctx.strokeStyle = 'rgba(20,10,4,0.55)'; ctx.lineWidth = 34; ctx.stroke();
-    tunnelPath(tr); ctx.strokeStyle = '#4a2e19'; ctx.lineWidth = 26; ctx.stroke();
-    tunnelPath(tr); ctx.strokeStyle = '#1a0f07'; ctx.lineWidth = 17; ctx.stroke();
-    tunnelPath(tr); ctx.strokeStyle = '#2b1a0e'; ctx.lineWidth = 9; ctx.stroke();
-    tunnelPath(tr); ctx.strokeStyle = '#c99a68'; ctx.lineWidth = 4; ctx.stroke();
-    tunnelPath(tr); ctx.strokeStyle = 'rgba(255,230,190,.35)'; ctx.lineWidth = 1.3;
-    ctx.translate(-1.5, -1.5); ctx.stroke(); ctx.translate(1.5, 1.5);
-  }
+  if (tr.length > 1) drawRootTunnels(tr);
   const mt = S.mtrail;
   if (mt.length > 1) {
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -3005,6 +3124,12 @@ function drawBird(b) {
   else wing('#3e6690', 0.45 - f * 1.35);
   ctx.restore();
 }
+function drawStay(d, k = 1) {
+  if (d.leaving || !d.max) return;
+  const left = clamp(d.life / d.max, 0, 1), w = 26 * k, x = d.x - w / 2, y = d.y + 14 * k;
+  ctx.fillStyle = 'rgba(10,14,8,.65)'; ctx.fillRect(x - 1, y - 1, w + 2, 4 * k + 2);
+  ctx.fillStyle = left > 0.5 ? '#9dfb6a' : left > 0.25 ? '#ffd36b' : '#ff7a5a'; ctx.fillRect(x, y, w * left, 4 * k);
+}
 function drawDef(d) {
   if (d.gone) { ctx.save(); ctx.globalAlpha = clamp(2 - d.gone, 0, 1); }
   const power = lv(d.type + 'P');
@@ -3260,7 +3385,7 @@ function drawHUDTall() {
   const out = S.defs.filter(d => !d.leaving).length;
   text(`Depth ${Math.max(0, Math.floor((S.tip.y - SURF) / 2))} cm · ${layerAt(S.tip.y).name}`, col(0), 120, 15, '#e9e3cf');
   text(`Fruit ${S.fruit} · Zapped ${S.kills}`, col(2) - 18, 120, 15, '#e9e3cf');
-  text(`Helpers ${out}/8`, col(3) + 16, 120, 15, out ? '#9dfb6a' : '#e9e3cf', 700);
+  text(`Helpers ${out}/8${stars() ? ' \u2605' + stars() : ''}`, col(3) + 8, 120, 15, out ? '#9dfb6a' : '#e9e3cf', 700);
   if (S.boss) {
     text('BOSS', col(0), 148, 15, '#ffe9b8', 800);
     hudBar(col(0) + 60, 137, W - 90, 11, (S.boss.hp || 1) / ({ 'Cutworm King': 180, 'Mole King': 160, 'Hawk': 200 }[S.boss.name] || 180), '#ff7a6a', '#ffb07a');
@@ -3298,7 +3423,7 @@ function drawHUD() {
   ctx.fillText(`PEST KILLS ${S.kills}`, 26, 202);
   const out = S.defs.filter(d => !d.leaving).length;
   if (out) ctx.fillStyle = '#9dfb6a';
-  ctx.fillText(`HELPERS OUT ${out} of 8`, 26, 222);
+  ctx.fillText(`HELPERS OUT ${out} of 8${stars() ? '  \u2605' + stars() : ''}`, 26, 222);
   drawBoosts(254);
 
   // right panel
@@ -3424,7 +3549,7 @@ function render() {
   for (const c of S.cats) drawCat(c);
   for (const h of S.hoppers) drawHopper(h);
   if (S.hawk) drawHawk(S.hawk);
-  for (const d of S.defs) drawDef(d);
+  for (const d of S.defs) { drawDef(d); drawStay(d); }
   for (const o of S.orbs) drawOrb(o);
   drawTip();
   drawFx();
@@ -4069,7 +4194,7 @@ function updateCamera(dt) {
 // ---------- loop ----------
 function frame(now) {
   if (!running) return;
-  const dt = Math.min(0.05, (now - lastT) / 1000 || 0);
+  const dt = Math.min(0.08, (now - lastT) / 1000 || 0);
   lastT = now;
   if (S && S.death) updateDeath(dt);
   else if (S && S.space) { if (!S.paused) updateSpace(dt); }
@@ -4216,10 +4341,101 @@ function start(mode, type) {
 }
 const UP_TABS = {
   Roots: ['drill', 'speed', 'feeder', 'rich', 'luck', 'sense', 'tough', 'armour', 'water', 'sap'],
-  Helpers: ['frogP', 'ladybugP', 'antP', 'birdP', 'claws', 'thrift', 'swat', 'spirit'],
+  Helpers: ['stamina', 'frogP', 'ladybugP', 'antP', 'birdP', 'claws', 'thrift', 'swat', 'spirit'],
   Garden: ['land', 'pods', 'sun', 'orchard', 'picker', 'wax', 'barrel']
 };
 let upTab = 'Roots';
+// A picture for every upgrade. Layered shapes on a round badge; full colour once you own it.
+const ICON_DEFS = (() => {
+  const grad = (id, a, b, extra = 'x1="0" y1="0" x2="0.4" y2="1"') => `<linearGradient id="${id}" ${extra}><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+  const radial = (id, a, b) => `<radialGradient id="${id}" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`;
+  return grad('iRoot', '#ffe2b0', '#a96f36') + grad('iSoil', '#8a5a30', '#3a2010') + grad('iLeaf', '#c6f873', '#2f7f26') + radial('iGold', '#fff6bc', '#d98f10')
+    + radial('iBlue', '#d4f1ff', '#2374c8') + radial('iRed', '#ff9d7c', '#b51f14') + radial('iPur', '#ecd6ff', '#6c3bb4') + grad('iSteel', '#f4f8fc', '#6d7a8a') + grad('iWood', '#c98a4a', '#6c3f1c')
+    + radial('iSky', '#3f6b8f', '#172b40') + radial('iGround', '#6b4a2c', '#2a180b') + radial('iMead', '#4f7a3a', '#1c3117') + radial('iDusk', '#6a3f6e', '#24142c') + radial('iHot', '#7a3a2c', '#2e100b');
+})();
+function upIcon(k) {
+  const P = (d, fill, extra = '') => `<path d="${d}" fill="${fill}" ${extra}/>`;
+  const L = (d, col, w, extra = '') => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
+  const C = (x, y, r, fill, extra = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${extra}/>`;
+  const E = (x, y, rx, ry, fill, rot = 0, extra = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" transform="rotate(${rot} ${x} ${y})" ${extra}/>`;
+  const R = (x, y, w, h, r, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" ${extra}/>`;
+  const shine = (x, y, rx, ry, rot = -30) => E(x, y, rx, ry, 'rgba(255,255,255,.55)', rot);
+  const leaf = (x, y, s, rot) => `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">${P('M0 0C4-9 16-10 22 0C16 10 4 9 0 0Z', 'url(#iLeaf)')}${L('M2 0H18', 'rgba(20,70,10,.6)', 1.3)}</g>`;
+  const root = (d, w) => L(d, '#5a3414', w + 2.5) + L(d, 'url(#iRoot)', w) + L(d, 'rgba(255,245,215,.5)', w * 0.25);
+  const drop = (x, y, s, fill = 'url(#iBlue)') => `<g transform="translate(${x} ${y}) scale(${s})">${P('M0-10C3-4 7 0 7 4A7 7 0 0 1-7 4C-7 0-3-4 0-10Z', fill)}${shine(-2.5, 2, 1.6, 3, 20)}</g>`;
+  const upArrow = `<g>${C(49, 48, 11, 'url(#iGold)', 'stroke="#5b3a05" stroke-width="1.5"')}${L('M49 54V43M44 48L49 43L54 48', '#4a2e02', 3.2)}</g>`;
+  const apple = (x, y, r) => C(x, y, r, 'url(#iRed)') + shine(x - r * 0.35, y - r * 0.35, r * 0.28, r * 0.18) + L(`M${x} ${y - r}q1-3 3-4`, '#4a2a10', 1.3);
+  const art = {
+    land: ['iSky', P('M6 40Q32 28 58 40V60H6Z', 'url(#iLeaf)') + P('M6 48Q32 39 58 48V60H6Z', 'url(#iSoil)')
+      + [14, 23, 41, 50].map(x => R(x - 1.5, 30, 3, 14, 1, 'url(#iWood)')).join('') + L('M12 35H25M39 35H52', '#c98a4a', 2.4)
+      + L('M24 19H10M15 13L9 19L15 25M40 19H54M49 13L55 19L49 25', 'url(#iGold)', 4) + leaf(32, 40, 0.55, -140) + leaf(32, 40, 0.55, -40)],
+    frogP: ['iMead', E(30, 40, 21, 15, 'url(#iLeaf)') + C(19, 24, 9, 'url(#iLeaf)') + C(41, 24, 9, 'url(#iLeaf)')
+      + C(19, 23, 5.5, '#fff') + C(41, 23, 5.5, '#fff') + C(20, 24, 2.8, '#14200c') + C(40, 24, 2.8, '#14200c')
+      + L('M16 40Q30 50 44 40', '#1d4a12', 2.6) + C(17, 38, 3, 'rgba(255,130,130,.5)') + C(43, 38, 3, 'rgba(255,130,130,.5)') + shine(24, 33, 7, 3) + upArrow],
+    ladybugP: ['iMead', L('M12 24L19 30M10 40H18M14 54L21 47M50 24L43 30', '#1a1214', 2.6) + C(31, 39, 19, 'url(#iRed)') + C(31, 20, 9, '#1d1418')
+      + L('M27 13L22 7M35 13L40 7', '#1d1418', 2) + L('M31 21V58', '#1d1418', 2.2) + [[21, 33, 3.6], [41, 33, 3.6], [23, 47, 3], [39, 47, 3]].map(a => C(a[0], a[1], a[2], '#1d1418')).join('')
+      + C(27, 18, 2, '#fff') + C(35, 18, 2, '#fff') + shine(22, 28, 6, 3) + upArrow],
+    birdP: ['iSky', P('M8 44L2 56L18 50Z', '#1d4f8f') + E(30, 36, 20, 16, 'url(#iBlue)', -12) + E(34, 42, 13, 9, '#ffd36b', -10) + C(44, 24, 11, 'url(#iBlue)')
+      + P('M53 22L63 26L53 29Z', '#f39a1f') + C(46, 22, 2.6, '#10202e') + C(47, 21, 0.9, '#fff') + P('M16 32C28 26 38 34 36 44C28 46 20 42 16 32Z', '#1f63ad')
+      + L('M26 52V59M34 52V59', '#c97a1a', 2) + shine(40, 19, 4, 2) + upArrow],
+    antP: ['iGround', L('M20 36L12 50M28 38L24 54M36 38L42 54M22 32L12 24M34 30L32 18M42 34L52 46', '#e8b48a', 2.4)
+      + E(15, 36, 11, 9, 'url(#iRed)', -10) + E(29, 33, 7, 6, 'url(#iRed)') + C(43, 27, 9, 'url(#iRed)') + C(46, 25, 2.2, '#1a0b06')
+      + L('M45 19Q48 10 56 10M50 22Q56 18 60 22', '#e8b48a', 2) + L('M51 30Q58 32 56 38', '#7a1d0e', 2.6) + shine(12, 32, 4, 2) + upArrow],
+    drill: ['iGround', P('M10 58L16 42L30 38L50 42L58 58Z', 'url(#iSteel)') + L('M24 44L30 52L26 58M40 42L38 50L46 58', '#3c4654', 1.6)
+      + P('M18 8H46L32 45Z', 'url(#iSteel)', 'stroke="#39434f" stroke-width="1.6"') + L('M21 15L43 20M24 24L40 28M28 33L36 35', '#4a5666', 3) + R(16, 4, 32, 8, 3, 'url(#iGold)')
+      + L('M12 36L7 33M52 36L57 33M14 28L8 27M50 28L56 27', '#ffe08a', 2.4)],
+    speed: ['iGround', root('M10 56C20 54 22 44 30 38C36 34 38 28 42 22', 7) + C(44, 20, 9, 'url(#iGold)') + shine(41, 17, 3.5, 2)
+      + L('M8 22H26M5 31H20M14 13H32M40 46H56M34 55H48', '#bfe9ff', 3) + P('M52 6L42 18H50L46 28L60 13H51L57 6Z', '#ffe35a', 'stroke="#8a5a05" stroke-width="1"')],
+    rich: ['iGround', P('M14 30Q4 58 32 58Q60 58 50 30Z', 'url(#iWood)') + L('M20 30H44', '#e8c38a', 4) + P('M20 30L17 20L28 26L32 16L37 26L47 20L44 30Z', 'url(#iWood)')
+      + C(32, 45, 9, 'url(#iGold)', 'stroke="#7a4c05" stroke-width="1.4"') + L('M32 40V50M29 43H35M29 47H35', '#7a4c05', 1.6)
+      + P('M8 20L13 10L18 20L13 28Z', 'url(#iBlue)') + P('M47 14L53 4L59 14L53 23Z', 'url(#iPur)') + C(55, 48, 5, 'url(#iGold)') + C(9, 50, 4, 'url(#iGold)')],
+    feeder: ['iGround', root('M32 4V24C30 34 18 38 12 56', 6) + root('M32 22C34 36 48 40 52 58', 5) + root('M31 30C32 40 30 46 32 60', 3.5)
+      + [[14, 36, 5], [50, 30, 6], [24, 50, 3.5], [44, 46, 4], [46, 14, 4], [17, 18, 4.5]].map(a => C(a[0], a[1], a[2] * 1.9, 'rgba(160,255,130,.22)') + C(a[0], a[1], a[2], '#b9ff8a') + shine(a[0] - 1.5, a[1] - 1.5, 1.6, 1)).join('')],
+    pods: ['iDusk', L('M32 58V34M32 44Q20 42 16 30M32 40Q46 38 50 26', 'url(#iLeaf)', 4) + leaf(32, 56, 0.8, -160) + leaf(32, 56, 0.8, -20)
+      + [[32, 22, 12], [15, 28, 8], [50, 24, 9]].map(a => C(a[0], a[1], a[2] * 1.45, 'rgba(255,200,80,.2)') + C(a[0], a[1], a[2], 'url(#iGold)') + shine(a[0] - a[2] * 0.35, a[1] - a[2] * 0.35, a[2] * 0.3, a[2] * 0.2)).join('')
+      + L('M32 6V2M46 10L49 7M18 10L15 7', '#fff0a8', 2)],
+    luck: ['iMead', L('M34 36Q34 50 44 58', '#3f8f2a', 3.6)
+      + [0, 90, 180, 270].map(a => `<g transform="rotate(${a + 45} 32 32)">${P('M32 32C20 30 17 17 24 13C29 11 32 15 32 18C32 15 35 11 40 13C47 17 44 30 32 32Z', 'url(#iLeaf)', 'stroke="#1f5a16" stroke-width="1.2"')}</g>`).join('')
+      + C(32, 32, 3.5, 'url(#iGold)') + P('M53 8L55 13L60 15L55 17L53 22L51 17L46 15L51 13Z', '#fff2a0') + P('M10 44L11.5 48L15 49.5L11.5 51L10 55L8.500 51L5 49.500L8.500 48Z', '#fff2a0')],
+    sense: ['iDusk', `<g transform="rotate(-40 32 32)">${P('M14 12H26V34A6 6 0 0 0 38 34V12H50V34A18 18 0 0 1 14 34Z', 'url(#iRed)', 'stroke="#5a0f08" stroke-width="1.6"')}${R(14, 8, 12, 9, 1, 'url(#iSteel)')}${R(38, 8, 12, 9, 1, 'url(#iSteel)')}</g>`
+      + L('M44 8Q56 12 58 24M42 14Q50 17 52 25', '#bfe9ff', 2.4) + C(55, 9, 6.5, 'url(#iGold)') + shine(53, 7, 2.2, 1.4)],
+    tough: ['iGround', root('M6 10C18 20 16 34 26 42C32 48 30 54 32 62', 8) + P('M38 10L58 17C58 36 52 48 38 56C24 48 18 36 18 17Z', 'url(#iSteel)', 'stroke="#2f3946" stroke-width="2"')
+      + P('M38 16L52 21C52 35 48 43 38 49C28 43 24 35 24 21Z', 'url(#iGold)') + root('M38 22V34M38 34L32 43M38 32L45 41', 3.5) + shine(30, 20, 5, 2)],
+    armour: ['iHot', C(24, 26, 19, '#f7d22e') + C(24, 26, 15, '#fff6b8') + [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<g transform="rotate(${a} 24 26)">${P('M24 24L20 13Q24 11 28 13Z', '#ffe44a')}</g>`).join('')
+      + C(24, 26, 2.5, '#fff6b8') + E(45, 48, 11, 7.500, '#efe2c4', 20) + C(53, 52, 5.500, '#d9893a') + L('M38 54L35 60M45 56L45 61M50 57L54 60M56 54L61 56', '#efe2c4', 2)
+      + L('M50 49L53 52M53 49L50 52', '#3a1a05', 1.6) + L('M34 40L39 43M40 33L42 39M47 36L47 41', '#c6f873', 2.4)],
+    water: ['iSky', P('M4 44Q14 38 24 44T44 44T64 42V64H4Z', 'url(#iBlue)') + L('M8 52Q16 48 24 52T40 52', '#d4f1ff', 2) + root('M30 4C30 16 20 20 22 32C24 40 34 42 32 56', 7) + root('M24 24C34 28 42 34 42 50', 4)
+      + drop(49, 22, 1.25) + drop(12, 24, 0.8)],
+    wax: ['iSky', P('M8 54C4 28 22 8 56 8C58 38 40 58 8 54Z', 'url(#iLeaf)', 'stroke="#1f5a16" stroke-width="1.8"') + L('M8 54C22 42 36 28 50 15M22 42L20 28M32 32L31 21M26 39L40 41M37 28L48 30', 'rgba(20,80,12,.55)', 1.8)
+      + L('M16 40Q18 22 40 15', 'rgba(255,255,255,.75)', 4) + drop(40, 41, 0.9) + drop(27, 49, 0.6) + P('M56 40L58 45L63 47L58 49L56 54L54 49L49 47L54 45Z', '#fff')],
+    barrel: ['iSky', P('M16 20Q10 40 16 58H48Q54 40 48 20Z', 'url(#iWood)', 'stroke="#3f220c" stroke-width="1.6"') + L('M24 21Q21 40 24 57M32 21V58M40 21Q43 40 40 57', 'rgba(60,30,8,.55)', 1.4)
+      + L('M14 29Q32 34 50 29M14 49Q32 54 50 49', 'url(#iSteel)', 3.6) + E(32, 20, 16, 5, 'url(#iBlue)', 0, 'stroke="#c98a4a" stroke-width="2.4"')
+      + drop(32, 9, 0.7) + drop(19, 7, 0.45) + drop(46, 9, 0.55) + R(48, 40, 8, 4, 1, 'url(#iGold)') + drop(55, 52, 0.5)],
+    sun: ['iSky', [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<g transform="rotate(${a} 40 22)">${P('M37 9L40 0L43 9Z', '#ffd23f')}</g>`).join('') + C(40, 22, 12, 'url(#iGold)') + shine(36, 18, 4, 2.5)
+      + P('M6 58C4 38 18 26 42 32C40 52 26 62 6 58Z', 'url(#iLeaf)', 'stroke="#1f5a16" stroke-width="1.6"') + L('M7 57C16 50 25 42 34 37M18 49L17 40M26 43L32 45', 'rgba(20,80,12,.55)', 1.6)],
+    orchard: ['iSky', P('M4 56Q32 46 60 56V64H4Z', 'url(#iLeaf)') + P('M28 56L30 36H36L38 56Z', 'url(#iWood)') + C(20, 28, 13, 'url(#iLeaf)') + C(44, 28, 13, 'url(#iLeaf)') + C(32, 19, 15, 'url(#iLeaf)') + C(32, 33, 13, 'url(#iLeaf)')
+      + apple(20, 28, 5) + apple(36, 17, 5) + apple(44, 32, 5) + apple(29, 36, 4.5)],
+    picker: ['iMead', L('M16 34Q32 4 48 34', 'url(#iWood)', 4.5) + apple(22, 31, 8) + apple(42, 31, 8) + apple(32, 27, 9) + P('M8 34H56L49 58H15Z', 'url(#iWood)', 'stroke="#3f220c" stroke-width="1.6"')
+      + L('M12 42H52M14 50H50M20 35L22 57M32 35V57M44 35L42 57', '#e8c38a', 1.8) + R(6, 31, 52, 6, 3, 'url(#iGold)')],
+    sap: ['iMead', L('M20 62C24 44 18 30 22 6', 'url(#iLeaf)', 9) + leaf(21, 24, 1, -35) + leaf(20, 46, 0.9, -160)
+      + drop(42, 38, 2.3, 'url(#iGold)') + L('M42 33V49M34 41H50', '#fff', 5) + P('M53 12C55 8 61 9 60 14C59 18 53 21 53 21C53 21 47 18 46 14C45 9 51 8 53 12Z', 'url(#iRed)')],
+    stamina: ['iDusk', C(32, 32, 24, 'rgba(255,200,80,.18)') + P('M18 10H46C46 24 36 26 36 32C36 38 46 40 46 54H18C18 40 28 38 28 32C28 26 18 24 18 10Z', 'rgba(210,240,255,.28)', 'stroke="#d4f1ff" stroke-width="2"')
+      + P('M22 16H42C40 22 34 25 32 29C30 25 24 22 22 16Z', 'url(#iGold)') + P('M21 53Q23 42 32 40Q41 42 43 53Z', 'url(#iGold)') + L('M32 30V40', '#ffd23f', 2.2)
+      + R(13, 5, 38, 7, 3, 'url(#iWood)') + R(13, 52, 38, 7, 3, 'url(#iWood)') + P('M54 22L56 28L62 29L57 33L59 39L54 35L49 39L51 33L46 29L52 28Z', '#ffe35a', 'stroke="#8a5a05" stroke-width="1"')],
+    claws: ['iHot', `<g transform="rotate(-20 32 32)">${P('M16 30C12 10 30 4 42 9C54 14 54 30 46 38L44 44H22L20 38C16 36 16 34 16 30Z', 'url(#iRed)', 'stroke="#560c06" stroke-width="1.8"')}${L('M22 30C20 22 28 20 32 25C34 28 33 32 30 34', '#560c06', 2)}${R(20, 44, 26, 13, 4, 'url(#iSteel)')}${L('M25 48V53M32 48V53M39 48V53', '#4a5666', 2)}${shine(38, 16, 8, 4, 20)}</g>`
+      + L('M55 40L61 42M53 48L58 54M9 12L4 8M14 7L12 2', '#ffe35a', 3)],
+    thrift: ['iMead', C(28, 36, 21, 'url(#iGold)', 'stroke="#7a4c05" stroke-width="2"') + C(28, 36, 16, 'none', 'stroke="rgba(122,76,5,.45)" stroke-width="1.6"')
+      + C(21, 31, 2.8, '#5b3a05') + C(35, 31, 2.8, '#5b3a05') + L('M19 40Q28 50 37 40', '#5b3a05', 3) + shine(19, 24, 6, 3)
+      + P('M48 8C51 2 60 4 59 11C58 17 48 23 48 23C48 23 38 17 37 11C36 4 45 2 48 8Z', 'url(#iRed)', 'stroke="#560c06" stroke-width="1.2"')],
+    swat: ['iSky', `<g transform="rotate(-35 32 32)">${L('M32 34V62', 'url(#iWood)', 6)}${R(18, 4, 28, 32, 7, 'url(#iRed)', 'stroke="#560c06" stroke-width="1.6"')}${L('M25 9V31M32 9V31M39 9V31M22 14H42M22 21H42M22 28H42', 'rgba(255,230,220,.75)', 1.6)}</g>`
+      + E(50, 48, 5.500, 4, '#151a14') + E(47, 43, 5, 2.800, '#d4f1ff', -35) + E(55, 44, 5, 2.800, '#d4f1ff', 35) + L('M10 50L4 54M14 56L11 62M8 42L2 43', '#ffe35a', 2.6)],
+    spirit: ['iDusk', C(32, 32, 23, 'none', 'stroke="url(#iWood)" stroke-width="7"') + [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<g transform="rotate(${a} 32 32)">${L('M32 32V4', 'url(#iWood)', 3.4)}${C(32, 4, 3, 'url(#iGold)')}</g>`).join('')
+      + C(32, 32, 8, 'url(#iGold)', 'stroke="#7a4c05" stroke-width="1.6"') + shine(29, 29, 3, 2) + C(32, 32, 23, 'none', 'stroke="rgba(255,235,200,.35)" stroke-width="1.6"')]
+  }[k];
+  if (!art) return '';
+  return `<svg class="ui" viewBox="0 0 64 64" aria-hidden="true"><clipPath id="clip-${k}"><circle cx="32" cy="32" r="31"/></clipPath><circle cx="32" cy="32" r="31" fill="url(#${art[0]})"/><g clip-path="url(#clip-${k})">${art[1]}</g><circle class="rim" cx="32" cy="32" r="30.5" fill="none"/></svg>`;
+}
+document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${ICON_DEFS}</defs></svg>`);
 function openPanel(kind) {
   if (!S) return;
   S.paused = true;
@@ -4232,7 +4448,7 @@ function openPanel(kind) {
     panc.innerHTML = `<h2>Upgrades</h2><p>${fmt(S.nut)} nutrients to spend</p><div class="tabs">${Object.keys(UP_TABS).map(t => `<button data-tab="${t}" class="${t === upTab ? 'on' : ''}">${t}</button>`).join('')}</div>`
       + `<div class="grid">${keys.map(k => {
         const u = UPG[k], l = lv(k), full = l >= u.max;
-        return `<button class="pick" data-up="${k}" ${full || S.nut < upCost(k) ? 'disabled' : ''}><strong>${u.n.replace('Power up: ', 'Stronger ')}</strong><span class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</span><small>${u.d}</small><span class="price">${full ? 'Maxed' : fmt(upCost(k))}</span></button>`;
+        return `<button class="pick up${l ? ' owned' : ''}${full ? ' maxed' : ''}" data-up="${k}" ${full || S.nut < upCost(k) ? 'disabled' : ''}>${upIcon(k)}<strong>${u.n.replace('Power up: ', 'Stronger ')}</strong><span class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</span><small>${u.d}</small><span class="price">${full ? 'Maxed' : fmt(upCost(k))}</span></button>`;
       }).join('')}</div><button class="btn ghost" data-close>Close</button>`;
     panc.scrollTop = keep;
     panc.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { upTab = b.dataset.tab; panc.scrollTop = 0; openPanel('up'); });
@@ -4328,6 +4544,7 @@ function viewPlant() {
 }
 
 cv.addEventListener('pointerdown', e => {
+  finger = { clientX: e.clientX, clientY: e.clientY };
   if (S && S.death) { if (S.death.t > 1.5 && S.death.t < END_AT) S.death.t = END_AT; return; }   // tap to skip ahead
   if (S && S.space) { if (!S.paused) spaceTap(e); return; }
   if (!S || S.over || S.paused) return;
@@ -4386,9 +4603,9 @@ cv.addEventListener('pointermove', e => {
   if (S && S.space) { spaceMove(e); return; }
   if (!S) return;
   const p = toWorld(e, drag); mouse = p;
-  if (drag) target = p;
+  if (drag) { target = p; finger = { clientX: e.clientX, clientY: e.clientY }; }
 });
-const endDrag = () => { drag = false; target = null; pouring = false; };
+const endDrag = () => { drag = false; target = null; finger = null; pouring = false; };
 cv.addEventListener('pointerup', e => { spaceRelease(e); endDrag(e); });
 cv.addEventListener('pointercancel', e => { spaceRelease(e); endDrag(e); });
 cv.addEventListener('pointerleave', () => { mouse = null; pouring = false; });
