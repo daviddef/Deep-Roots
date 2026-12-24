@@ -47,11 +47,19 @@
   .tile.poor b { color: #c08a7a; }
   .pill { font: inherit; font-size: 13px; font-weight: 700; color: #1d2a1b; background: #ffe08a; border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer; }
   @media (max-width: 700px) { #bar { grid-template-columns: 1fr; } body { padding: 6px; } }
-  .hero { display: flex; align-items: center; gap: 14px; text-align: left; background: rgba(255,255,255,.05); border-radius: 16px; padding: 10px 14px; margin: 0 0 14px; }
-  .hero canvas { width: 80px; height: 100px; flex: none; }
-  .hero div { flex: 1; font-size: 13px; line-height: 1.4; }
-  .hero strong { display: block; font-size: 17px; color: #ffe3a1; margin-bottom: 2px; }
-  .hero .link { font: inherit; font-weight: 700; color: #ffd36b; background: none; border: 0; padding: 6px 0 0; cursor: pointer; }
+  .wheel { position: relative; height: 150px; overflow: hidden; margin: 0 -8px; }
+  .track { position: absolute; inset: 0; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .slot { position: absolute; left: calc(50% - 46px); top: 8px; width: 92px; height: 116px; border-radius: 16px; background: #34452f; border: 1px solid #4f6443; display: flex; align-items: center; justify-content: center; }
+  .slot canvas { width: 80px; height: 100px; pointer-events: none; }
+  .slot.mid { background: #47603c; border: 2px solid #ffd36b; box-shadow: 0 8px 22px rgba(0,0,0,.45); }
+  .slot.shut canvas { filter: grayscale(1); opacity: .35; }
+  .arrow { position: absolute; top: 46px; z-index: 60; width: 34px; height: 44px; border-radius: 12px; border: 0; background: rgba(12,18,10,.75); color: #ffe08a; font-size: 24px; cursor: pointer; }
+  .arrow.l { left: 8px; } .arrow.r { right: 8px; }
+  .about { margin: 0 0 12px; line-height: 1.35; min-height: 62px; }
+  .about span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .55; }
+  .about strong { display: block; font-size: 19px; color: #ffe3a1; }
+  .about small { font-size: 13px; opacity: .85; }
+  .card .btn[disabled] { cursor: default; }
   .card .btn.big { display: block; width: 100%; margin: 0 0 10px; font-size: 20px; padding: 14px; }
   .modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .modes button, .menu button { font: inherit; font-size: 15px; font-weight: 700; color: #f3efe2; background: rgba(255,255,255,.07); border: 1px solid #4f6443; border-radius: 12px; padding: 11px 6px; cursor: pointer; }
@@ -3465,32 +3473,76 @@ function helperPortraits() {
     });
   });
 }
-function openPicker(chosen, onPick, lead) {
-  let tab = TYPES[chosen] ? TYPES[chosen].cat : CATS[0];
-  const paint = () => {
-    const cats = CATS.filter(c => Object.values(TYPES).some(T => T.cat === c));
-    panc.innerHTML = `<h2>Choose a plant</h2>${lead ? `<p>${lead}</p>` : ''}<div class="tabs">${cats.map(c => `<button data-tab="${c}" class="${c === tab ? 'on' : ''}">${c}</button>`).join('')}</div>`
-      + `<div class="grid">${Object.entries(TYPES).filter(([, T]) => T.cat === tab).map(([k, T]) => {
-        const ok = S ? S.unlocked[k] : !T.locked;
-        return `<button class="pick ${k === chosen ? 'on' : ''}" data-pick="${k}" ${ok ? '' : 'disabled'}><canvas data-plant="${k}" width="120" height="150"></canvas><strong>${T.name}</strong><small>${ok ? T.note : 'Find its seed underground'}</small></button>`;
-      }).join('')}</div><button class="btn ghost" data-close>Close</button>`;
-    panc.querySelectorAll('[data-plant]').forEach(c => plantPortrait(c, c.dataset.plant));
-    panc.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; paint(); });
-    panc.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { closePanel(); onPick(b.dataset.pick); });
-    panc.querySelector('[data-close]').onclick = closePanel;
+// the plant roulette: swipe it, tap a neighbour or use the arrows; the middle plant is the one you get
+function plantWheel(el, start, onSettle) {
+  const keys = Object.keys(TYPES).sort((a, b) => CATS.indexOf(TYPES[a].cat) - CATS.indexOf(TYPES[b].cat)), n = keys.length;
+  const open = k => (S ? !!S.unlocked[k] : !TYPES[k].locked);
+  el.innerHTML = `<div class="wheel"><div class="track">${keys.map((k, i) => `<div class="slot ${open(k) ? '' : 'shut'}" data-i="${i}"><canvas width="120" height="150"></canvas></div>`).join('')}</div>`
+    + `<button class="arrow l" aria-label="Previous plant">‹</button><button class="arrow r" aria-label="Next plant">›</button></div><div class="about" aria-live="polite"><span></span><strong></strong><small></small></div>`;
+  const track = el.querySelector('.track'), slots = [...el.querySelectorAll('.slot')], about = el.querySelector('.about');
+  const mod = v => ((v % n) + n) % n;
+  let pos = Math.max(0, keys.indexOf(start)), goal = pos, raf = 0, shown = -1, grab = null;
+  const layout = () => {
+    const step = Math.max(58, track.clientWidth / 4.4);
+    slots.forEach((slot, i) => {
+      const d = mod(i - pos + n / 2) - n / 2, ad = Math.abs(d);
+      slot.hidden = ad > 2.6;
+      if (slot.hidden) return;
+      if (!slot.drawn) { slot.drawn = true; plantPortrait(slot.firstChild, keys[i]); }
+      slot.style.transform = `translateX(${d * step}px) translateY(${ad * ad * 4}px) rotate(${d * 5}deg) scale(${1.12 - Math.min(ad, 2.6) * 0.22})`;
+      slot.style.opacity = clamp(1.15 - ad * 0.38, 0.15, 1); slot.style.zIndex = 50 - Math.round(ad * 10);
+      slot.classList.toggle('mid', ad < 0.5);
+    });
+    const mid = mod(Math.round(pos));
+    if (mid !== shown) {
+      shown = mid;
+      const k = keys[mid], T = TYPES[k];
+      about.children[0].textContent = T.cat; about.children[1].textContent = T.name;
+      about.children[2].textContent = open(k) ? T.note : 'Locked: find its seed underground';
+      onSettle(k, open(k));
+    }
   };
-  pan.classList.remove('hide'); paint(); panc.scrollTop = 0;
+  const spin = () => {
+    pos += (goal - pos) * 0.2;
+    if (Math.abs(goal - pos) < 0.004) pos = goal; else raf = requestAnimationFrame(spin);
+    layout();
+  };
+  const go = to => { goal = to; cancelAnimationFrame(raf); raf = requestAnimationFrame(spin); };
+  el.querySelector('.arrow.l').onclick = () => go(Math.round(goal) - 1);
+  el.querySelector('.arrow.r').onclick = () => go(Math.round(goal) + 1);
+  track.onpointerdown = e => {
+    cancelAnimationFrame(raf);
+    grab = { x: e.clientX, pos, moved: 0, last: e.clientX, at: e.timeStamp, v: 0, slot: e.target.closest('.slot') };
+    try { track.setPointerCapture(e.pointerId); } catch (err) {}
+  };
+  track.onpointermove = e => {
+    if (!grab) return;
+    const step = Math.max(58, track.clientWidth / 4.4);
+    grab.moved = Math.max(grab.moved, Math.abs(e.clientX - grab.x));
+    grab.v = (e.clientX - grab.last) / step / Math.max(8, e.timeStamp - grab.at); grab.last = e.clientX; grab.at = e.timeStamp;
+    pos = grab.pos - (e.clientX - grab.x) / step; goal = pos; layout();
+  };
+  track.onpointerup = track.onpointercancel = e => {
+    if (!grab) return;
+    const g = grab; grab = null;
+    if (g.moved < 7 && g.slot) { const d = mod(+g.slot.dataset.i - pos + n / 2) - n / 2; go(Math.round(pos + d)); }
+    else go(Math.round(pos - (e.timeStamp - g.at < 90 ? clamp(g.v * 220, -5, 5) : 0)));   // a flick keeps spinning
+  };
+  track.onwheel = e => { e.preventDefault(); go(Math.round(goal) + Math.sign(e.deltaX || e.deltaY)); };
+  layout();
+}
+function openPicker(chosen, onPick, lead) {
+  let now = null;
+  pan.classList.remove('hide'); panc.scrollTop = 0;
+  panc.innerHTML = `<h2>Choose a plant</h2>${lead ? `<p>${lead}</p>` : ''}<div class="spin"></div><button class="btn big" data-ok>Plant this</button><button class="btn ghost" data-close>Close</button>`;
+  const ok = panc.querySelector('[data-ok]');
+  plantWheel(panc.querySelector('.spin'), chosen || chosenType, (k, open) => { now = k; ok.disabled = !open; });
+  ok.onclick = () => { closePanel(); onPick(now); };
+  panc.querySelector('[data-close]').onclick = closePanel;
 }
 function showMenu(afterGame) {
   const types = document.getElementById('types');
   const modes = document.getElementById('modes');
-  const hero = () => {
-    const T = TYPES[chosenType];
-    types.innerHTML = `<div class="hero"><canvas width="120" height="150"></canvas><div><strong>${T.name}</strong>${T.note}<br><button class="link">Change plant ›</button></div></div>`;
-    plantPortrait(types.querySelector('canvas'), chosenType);
-    types.querySelector('.link').onclick = () => openPicker(chosenType, k => { chosenType = k; hero(); });
-  };
-  hero();
   modes.innerHTML = '';
   const big = (label, fn) => { const b = document.createElement('button'); b.className = 'btn big'; b.textContent = label; b.onclick = fn; modes.appendChild(b); };
   const grid = document.createElement('div'); grid.className = 'modes';
@@ -3507,6 +3559,11 @@ function showMenu(afterGame) {
   small('Space battle', 'Defend your plant', () => { start('sandbox', chosenType); startSpace(false); });
   modes.appendChild(grid);
   ov.classList.remove('hide');
+  const main = modes.querySelector('.btn.big');
+  plantWheel(types, chosenType, (k, open) => {
+    if (open) chosenType = k;
+    if (main.textContent.startsWith('Play')) main.textContent = open ? 'Play' : 'Play with ' + TYPES[chosenType].name;
+  });
   if (!afterGame) { oh.textContent = 'Deep Roots'; op.textContent = 'Grow up, dig down, defend your garden.'; }
 }
 function hideEnd() { document.getElementById('endbar').hidden = true; document.getElementById('bar').hidden = false; }
@@ -3530,7 +3587,7 @@ let upTab = 'Roots';
 function openPanel(kind) {
   if (!S) return;
   S.paused = true;
-  if (kind === 'plant') return openPicker(null, k => { S.sel = 'plant:' + k; S.guard = null; refreshBar(); }, 'Costs 150. Pick one, then tap the soil.');
+  if (kind === 'plant') return openPicker(null, k => { S.sel = 'plant:' + k; S.guard = null; refreshBar(); }, 'Costs 150. Spin to a plant, then tap the soil.');
   pan.classList.remove('hide');
   if (kind === 'up') {
     const keep = panc.scrollTop;
