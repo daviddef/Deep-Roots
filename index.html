@@ -3556,8 +3556,9 @@ function drawFog(clock) {
   }
   ctx.globalAlpha = 1;
   // the aliens are baffled
-  ctx.textAlign = 'center'; ctx.font = '900 26px system-ui, sans-serif'; ctx.fillStyle = `rgba(60,30,10,${0.85 * fade})`;
-  for (const a of Q.aliens) ctx.fillText('?', a.x + Math.sin(clock * 4 + a.ph) * 8, a.y - a.r * 0.7);
+  ctx.save(); ctx.globalAlpha = 0.6; for (const a of Q.aliens) drawUfo(a); ctx.restore();     // you can still make them out
+  ctx.textAlign = 'center'; ctx.font = '900 34px system-ui, sans-serif'; ctx.lineWidth = 6; ctx.strokeStyle = `rgba(60,30,10,${fade})`; ctx.fillStyle = `rgba(255,255,255,${fade})`;
+  for (const a of Q.aliens) { const x = a.x + Math.sin(clock * 4 + a.ph) * 8, y = a.y - a.r * 0.7; ctx.strokeText('?', x, y); ctx.fillText('?', x, y); }
   ctx.textAlign = 'left';
 }
 function strike(a, dmg) {
