@@ -187,7 +187,7 @@ const SEASONS = [
 ];
 const UPG = {
   drill:   { n: 'Drill roots',     c: 60,  max: 4,  d: 'Rocks crumble faster' },
-  speed:   { n: 'Swift roots',     c: 60,  max: 5,  d: 'Dig faster' },
+  speed:   { n: 'Swift roots',     c: 40,  max: 8,  d: 'Your root starts slow: each level digs faster' },
   rich:    { n: 'Rich harvest',    c: 80,  max: 10, d: 'Pods and crystals are worth more' },
   feeder:  { n: 'Nutrient roots',  c: 100, max: 10, d: 'Nutrients trickle in by themselves' },
   pods:    { n: 'Pod bloom',       c: 60,  max: 5,  d: 'More pods appear' },
@@ -335,7 +335,7 @@ function fresh(o) {
   s.cur = s.trail[s.trail.length - 1];
   S = s;
   genWorld(s);
-  s.banner = { text: o.mode === 'sandbox' ? 'Sandbox: nothing can hurt your garden' : 'Spring: grow, guard, survive', t: 4 };
+  s.banner = { text: o.mode === 'sandbox' ? 'Sandbox: nothing can hurt your garden' : 'Spring: your root is slow. Buy Swift roots in Upgrades to dig faster', t: 4 };
   return s;
 }
 
@@ -737,7 +737,7 @@ function update(dt) {
   const busy = !!S.possessed; // your input drives the guard while possessing
   const dx = busy ? 0 : (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const dy = busy ? 0 : (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
-  const sp = 165 * (1 + 0.15 * lv('speed'));
+  const sp = 55 * (1 + 0.4 * lv('speed'));   // a young root creeps; Swift roots speeds it up
   const pushing = !busy && !!(dx || dy || (drag && target));
   if (dx || dy) { const m = Math.hypot(dx, dy); S.tip.x += dx / m * sp * dt; S.tip.y += dy / m * sp * dt; }
   else if (!busy && drag && target) {
