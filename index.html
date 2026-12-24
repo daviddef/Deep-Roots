@@ -28,6 +28,8 @@
   }
   #bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
   #team, #tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  #tools { grid-auto-rows: 1fr; }
+  @media (min-width: 701px) { #tools .tile { height: 100%; justify-content: center; } }
   #extra { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: center; }
   #extra:not(:has(button:not([hidden]))) { display: none; }
   [hidden] { display: none !important; }
@@ -37,15 +39,21 @@
     background: linear-gradient(#34442e, #24311f); border: 1px solid #47593d; border-radius: 14px; cursor: pointer;
   }
   .tile canvas { width: 56px; height: 42px; }
-  #team .tile { height: 82px; }
-  .tile[data-key]::after { content: attr(data-key); position: absolute; left: 5px; bottom: 4px; display: none; min-width: 15px; font-size: 10px; line-height: 15px; font-weight: 800; color: #e8e4d2; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; }
+  #team .tile { height: 108px; gap: 0; }
+  #team .tile b { position: static; font-size: 10px; line-height: 12px; font-weight: 700; color: #ffd36b; white-space: nowrap; }
+  #team .tile.poor b { color: #ff9c8a; }
+  #team .tile span { line-height: 15px; }
+  #team .tile em { position: static; min-width: 0; height: 14px; padding: 0 6px; margin: 1px 0; border-radius: 7px; font: 800 11px/14px system-ui, sans-serif; white-space: nowrap; background: #e0432f; color: #fff; }
+  #team .tile em.none { background: none; color: #6f7f66; font-weight: 600; }
+  .tile[data-key]::after { content: attr(data-key); position: absolute; left: 5px; top: 4px; display: none; min-width: 15px; font-size: 10px; line-height: 15px; font-weight: 800; color: #e8e4d2; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; }
   body.kbd .tile[data-key]::after { display: block; }
   @media (any-pointer: fine) { .tile[data-key]::after { display: block; } }
   .tile u { text-decoration: none; font-size: 11px; line-height: 13px; height: 13px; color: #6f7f66; white-space: nowrap; }
   .tile.out u { color: #9dfb6a; font-weight: 800; }
   .tile.out { border-color: #8fe86a; }
   .tile.alarm { animation: alarm 1s ease-in-out infinite; border-color: #ff6a50; }
-  .tile.alarm u { color: #fff; font-weight: 800; }
+  .tile.alarm u, .tile.alarm b { color: #fff; font-weight: 800; }
+  .tile.alarm em { background: #fff !important; color: #b4230f !important; }
   @keyframes alarm { 0%, 100% { background: #4a2620; box-shadow: 0 0 0 0 rgba(255,74,52,0); } 50% { background: #c4331f; box-shadow: 0 0 12px 2px rgba(255,74,52,.75); } }
   @media (prefers-reduced-motion: reduce) { .tile.alarm { animation: none; background: #a52d1c; } }
   .tile svg { width: 27px; height: 27px; margin-bottom: 5px; color: #ffe08a; }
@@ -135,10 +143,10 @@
   <canvas id="c" width="960" height="600"></canvas>
   <div id="bar">
     <div id="team">
-      <button class="tile" data-go="ladybug"><canvas data-ico="ladybug" width="128" height="96"></canvas><span>Ladybird</span><u></u><b></b><em hidden></em></button>
-      <button class="tile" data-go="frog"><canvas data-ico="frog" width="128" height="96"></canvas><span>Frog</span><u></u><b></b><em hidden></em></button>
-      <button class="tile" data-go="ant"><canvas data-ico="ant" width="128" height="96"></canvas><span>Ant</span><u></u><b></b><em hidden></em></button>
-      <button class="tile" data-go="bird"><canvas data-ico="bird" width="128" height="96"></canvas><span>Bird</span><u></u><b></b><em hidden></em></button>
+      <button class="tile" data-go="ladybug"><b></b><canvas data-ico="ladybug" width="128" height="96"></canvas><span>Ladybird</span><em></em><u></u></button>
+      <button class="tile" data-go="frog"><b></b><canvas data-ico="frog" width="128" height="96"></canvas><span>Frog</span><em></em><u></u></button>
+      <button class="tile" data-go="ant"><b></b><canvas data-ico="ant" width="128" height="96"></canvas><span>Ant</span><em></em><u></u></button>
+      <button class="tile" data-go="bird"><b></b><canvas data-ico="bird" width="128" height="96"></canvas><span>Bird</span><em></em><u></u></button>
     </div>
     <div id="tools">
       <button class="tile tool" data-a="plant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-9"/><path d="M12 12C12 8 9 5.5 4.5 5.5 4.5 10 7.5 12 12 12z"/><path d="M12 14c0-4 3-6.500 7.5-6.500 0 4.500-3 6.500-7.500 6.500z"/></svg><span id="plantLabel">Plant</span><b>150</b></button>
@@ -421,7 +429,7 @@ function fresh(o) {
     up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
-    cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
+    cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0, storm: newStorm(o.mode)
   };
   s.cur = s.trail[s.trail.length - 1];
   S = s;
@@ -1103,6 +1111,8 @@ function update(dt) {
   }
   S.drops = S.drops.filter(d => !d.dead && d.y < WH);
 
+  updateStorm(dt);
+
   // ----- end conditions -----
   if (S.rootHp <= 0) return endGame(false, 'The roots were chewed through. Nothing can drink from the soil.');
 }
@@ -1569,6 +1579,7 @@ function drawStrip(L) {
   ctx.translate(-left, 0);
   drawSky(L); drawSunMoon(L);
   for (const c of clouds) drawCloud(X0 + ((c.x + S.t * c.sp) % (WW - X0 + 200)) - 100, c.y, c.s, 0.55 + 0.35 * L);
+  drawStormSky();
   drawGround(L);
   ctx.fillStyle = css(LAYERS[0].c0); ctx.fillRect(left, SURF + 12, STRIP_W, STRIP_WH - SURF);
   for (const q of S.plants) drawPlant(q);
@@ -1578,6 +1589,7 @@ function drawStrip(L) {
   if (S.hawk) drawHawk(S.hawk);
   for (const d of S.defs) if (d.y < STRIP_WH) drawDef(d);
   for (const o of S.orbs) if (o.y < STRIP_WH) drawOrb(o);
+  drawStormWorld(true);
   if (mouse && mouse.strip) drawSelection();
   const pests = surfacePests();
   ctx.strokeStyle = '#ff5a44'; ctx.lineWidth = 4;
@@ -1888,6 +1900,170 @@ function drawDecor() {
     }
   }
 }
+// ---------- thunderstorms: rain and lightning feed the soil, and wash the worms up ----------
+const STORM_LEN = 21, STRIKES = [4.5, 7.6, 10.4, 13.2, 16];
+const stormDark = () => S.storm && S.storm.on ? clamp(Math.min(S.storm.t / 4, (STORM_LEN - S.storm.t) / 4), 0, 1) : 0;
+const newStorm = mode => ({ on: false, t: 0, next: mode === 'sandbox' ? 15 : rnd(60, 90), hit: 0, washedUp: false, bolts: [], nitro: [], washed: [], flash: 0, refill: 20, worms: 0 });
+function thunder(delay = 0) {
+  if (!audio || !soundOn) return;
+  try {
+    const rate = audio.sampleRate, len = Math.floor(rate * 2.6), buf = audio.createBuffer(1, len, rate), d = buf.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / rate; low += (Math.random() * 2 - 1 - low) * 0.025;            // the rumble
+      d[i] = low * 3.2 * Math.exp(-t * 1.5) * (0.7 + 0.3 * Math.sin(t * 19)) + (Math.random() * 2 - 1) * Math.exp(-t * 16) * 0.5;  // and the crack
+    }
+    const src = audio.createBufferSource(), g = audio.createGain(); src.buffer = buf; g.gain.value = 0.35;
+    src.connect(g); g.connect(audio.destination); src.start(audio.currentTime + delay);
+  } catch (e) {}
+}
+// a jagged path made by splitting each piece and nudging the middle sideways
+function jag(a, b, spread) {
+  let pts = [a, b];
+  for (let d = 0; d < 6; d++, spread *= 0.55) {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i]; out.push([(p[0] + q[0]) / 2 + rnd(-spread, spread), (p[1] + q[1]) / 2 + rnd(-spread, spread) * 0.3], q); }
+    pts = out;
+  }
+  return pts;
+}
+function zapGround(x) {
+  const T = S.storm, main = jag([x + rnd(-130, 130), -30], [x, SURF - 2], 62), forks = [];
+  for (let i = 0; i < 4; i++) {
+    const from = main[Math.floor(rnd(0.1, 0.75) * main.length)];
+    forks.push(jag(from, [from[0] + rnd(-120, 120), Math.min(SURF - 30, from[1] + rnd(40, 110))], 26));
+  }
+  T.bolts.push({ x, main, forks, life: 0.7 }); T.flash = 1;
+  thunder(0.12);
+  S.nut += 30; note(x, SURF - 40, '+30 nitrogen');
+  burst(x, SURF - 4, '#dff0ff', 16);
+  for (let i = 0; i < 2; i++) {
+    const nx = clamp(x + rnd(-150, 150), X0 + 40, WW - 40), ny = SURF + rnd(60, 240);
+    if (!S.rocks.some(r => Math.hypot(r.x - nx, r.y - ny) < r.r + 14)) T.nitro.push({ x: nx, y: ny, x0: x, age: 0 });
+  }
+}
+function washUp() {
+  const T = S.storm, n = Math.ceil(S.worms.length / 2);
+  const near = [...S.worms].sort((a, b) => Math.abs(a.x - (S.cam.x + VW / 2)) - Math.abs(b.x - (S.cam.x + VW / 2))).slice(0, n);
+  near.forEach((w, i) => { w.up = { dead: i % 2 === 1 }; });
+  announce('The soaked soil is pushing earthworms up!');
+}
+function updateStorm(dt) {
+  const T = S.storm, R = S.rain;
+  if (!T) return;
+  T.flash = Math.max(0, T.flash - dt * 2.6);
+  for (const b of T.bolts) b.life -= dt;
+  T.bolts = T.bolts.filter(b => b.life > 0);
+  if (!T.on) {
+    T.next -= dt;
+    if (T.next <= 0 && !S.boss) { Object.assign(T, { on: true, t: 0, hit: 0, washedUp: false, worms: Math.max(T.worms, S.worms.length) }); announce('A thunderstorm is rolling in'); thunder(0.3); }
+  } else {
+    T.t += dt;
+    R.on = true; R.left = Math.max(R.left, 1); R.intensity = 2.6;
+    S.tank = Math.min(100, S.tank + 22 * dt);
+    for (const q of livePlants()) q.hyd = Math.min(100, q.hyd + 18 * dt);
+    while (T.hit < STRIKES.length && T.t >= STRIKES[T.hit]) { zapGround(clamp(S.cam.x + VW * [0.7, 0.28, 0.55, 0.18, 0.82][T.hit], X0 + 60, WW - 60)); T.hit++; if (T.hit === 1) announce('Lightning puts nitrogen in the soil, and fills your water'); }
+    if (!T.washedUp && T.t >= 8.5) { T.washedUp = true; washUp(); }
+    if (T.t >= STORM_LEN) { T.on = false; T.next = rnd(120, 180); R.left = 1; R.intensity = 1; }
+  }
+  // nitrogen washes down, then waits for your root tip
+  for (const q of T.nitro) {
+    q.age += dt;
+    if (q.age > 1.5 && Math.hypot(q.x - S.tip.x, q.y - S.tip.y) < 18) { q.got = true; S.nut += 40; burst(q.x, q.y, '#b9ffb0', 14); note(q.x, q.y - 16, '+40 nitrogen'); }
+  }
+  T.nitro = T.nitro.filter(q => !q.got && q.age < 40);
+  // worms lying on the surface
+  for (const w of T.washed) {
+    w.t += dt;
+    if (!w.dead) {
+      w.ph += dt * 5; w.x = clamp(w.x + w.dir * 7 * Math.max(0, Math.sin(w.ph)) * dt * 2, X0 + 30, WW - 30);
+      if (w.t > 13 && !T.on) { w.gone = true; S.worms.push({ x: w.x, y: SURF + 52, a: Math.PI / 2, turn: 0, ph: 0, trail: [], cd: 2, last: null }); }
+    } else if (w.t > 18) { w.gone = true; S.nut += 15; note(w.x, SURF - 20, '+15 compost'); burst(w.x, SURF - 4, '#c9e88a', 8); }
+  }
+  T.washed = T.washed.filter(w => !w.gone);
+  // new worms slowly move in to replace the ones lost
+  if (!T.on && S.worms.length + T.washed.filter(w => !w.dead).length < T.worms) {
+    T.refill -= dt;
+    if (T.refill <= 0) { T.refill = 20; addWorm(S, rnd(Math.max(X0 + 60, MID - 900), Math.min(WW - 60, MID + 900)), SURF + rnd(90, 500)); }
+  }
+}
+let stormCloud = null;
+function stormCloudSprite() {
+  if (stormCloud) return stormCloud;
+  const c = document.createElement('canvas'); c.width = 420; c.height = 200;
+  const g = c.getContext('2d');
+  const puff = (x, y, r, col, a) => { const q = g.createRadialGradient(x, y - r * 0.2, r * 0.1, x, y, r); q.addColorStop(0, `rgba(${col},${a})`); q.addColorStop(0.7, `rgba(${col},${a * 0.75})`); q.addColorStop(1, `rgba(${col},0)`); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  for (let i = 0; i < 46; i++) {
+    const u = (i * 0.618) % 1, x = 60 + u * 300, y = 100 - Math.sin(u * Math.PI) * 42 * ((i * 0.37) % 1) + ((i * 7) % 11);
+    puff(x, y, 34 + (i * 13) % 26, ['58,66,84', '44,50,68', '76,86,106'][i % 3], 0.8);
+  }
+  for (let i = 0; i < 12; i++) puff(75 + i * 25, 126 + (i % 3) * 5, 28, '22,26,40', 0.6);    // heavy dark base
+  for (let i = 0; i < 9; i++) puff(90 + i * 30, 66 - Math.sin(i / 8 * Math.PI) * 24, 20, '138,150,172', 0.35);
+  return stormCloud = c;
+}
+// the dark sky and clouds, drawn behind the plants
+function drawStormSky() {
+  const d = stormDark();
+  if (!d) return;
+  const cx = S.cam.x;
+  ctx.fillStyle = `rgba(14,18,36,${0.62 * d})`; ctx.fillRect(cx - 40, -40, viewW + 80, SURF + 40);
+  const img = stormCloudSprite();
+  ctx.globalAlpha = d;
+  let top = 0;                                   // hang the clouds at the top of whatever sky is on screen
+  if (viewW === VW) { const v = lens(); top = S.cam.y + v.py - v.py / v.z; }
+  const hang = clamp(top - 30, -40, SURF - 200);
+  for (let row = 0; row < 2; row++) for (let i = -1; i < viewW / 210 + 1; i++) {
+    const drift = (S.t * (row ? 16 : 9) + row * 130) % 210, x = cx + i * 210 + drift - 110 - (1 - d) * 260;
+    ctx.drawImage(img, x, hang + (row ? 0 : -48));
+  }
+  for (const b of S.storm.bolts) {                 // the clouds light up from inside
+    const q = ctx.createRadialGradient(b.main[0][0], 40, 10, b.main[0][0], 40, 260);
+    q.addColorStop(0, `rgba(190,205,255,${0.45 * b.life})`); q.addColorStop(1, 'rgba(190,205,255,0)');
+    ctx.fillStyle = q; ctx.fillRect(b.main[0][0] - 260, -40, 520, 300);
+  }
+  ctx.globalAlpha = 1;
+}
+function boltPath(pts) { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); }
+// rain sheets, bolts, stranded worms and nitrogen, drawn in front
+function drawStormWorld(strip) {
+  const T = S.storm;
+  if (!T) return;
+  const d = stormDark();
+  if (d && strip) {
+    ctx.strokeStyle = `rgba(190,215,255,${0.45 * d})`; ctx.lineWidth = 3; ctx.beginPath();
+    for (let i = 0; i < 260; i++) { const x = S.cam.x + (i * 197.3) % viewW, y = (i * 83 + S.t * 520) % (SURF - 20); ctx.moveTo(x, y); ctx.lineTo(x - 7, y - 24); }
+    ctx.stroke();
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const b of T.bolts) {
+    const a = clamp(b.life / 0.5, 0, 1);
+    for (const [wide, col] of [[22, `rgba(120,150,255,${0.14 * a})`], [10, `rgba(160,185,255,${0.35 * a})`], [4.5, `rgba(215,230,255,${0.9 * a})`], [2, `rgba(255,255,255,${a})`]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = wide * (strip ? 1.8 : 1); boltPath(b.main);
+      ctx.lineWidth = wide * (strip ? 1.8 : 1) * 0.45; b.forks.forEach(boltPath);
+    }
+    const q = ctx.createRadialGradient(b.x, SURF, 4, b.x, SURF, 190);
+    q.addColorStop(0, `rgba(215,235,255,${0.8 * a})`); q.addColorStop(0.4, `rgba(150,200,255,${0.25 * a})`); q.addColorStop(1, 'rgba(150,200,255,0)');
+    ctx.fillStyle = q; ctx.beginPath(); ctx.arc(b.x, SURF, 190, 0, 7); ctx.fill();
+  }
+  if (!strip) for (const q of T.nitro) {
+    const u = clamp(q.age / 1.5, 0, 1), x = lerp(q.x0, q.x, u), y = lerp(SURF, q.y, u), r = 9 + Math.sin(S.t * 3 + q.x) * 1.5;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r * 2.6); g.addColorStop(0, 'rgba(200,255,180,.95)'); g.addColorStop(0.4, 'rgba(110,230,120,.55)'); g.addColorStop(1, 'rgba(110,230,120,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.6, 0, 7); ctx.fill();
+    ctx.fillStyle = '#10381a'; ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('N', x, y + 4); ctx.textAlign = 'left';
+  }
+  for (const w of T.washed) {
+    if (w.x < S.cam.x - 60 || w.x > S.cam.x + viewW + 60) continue;
+    const size = strip ? 2.6 : 1.5, amp = w.dead ? 1.6 : 3.4, pts = [];
+    for (let i = 0; i <= 22; i++) pts.push([w.x + w.dir * (i - 11) * 2.1, SURF - 4 - Math.abs(Math.sin(i * 0.42 + (w.dead ? 1 : w.ph))) * amp]);
+    ctx.save(); ctx.translate(w.x, SURF); ctx.scale(size, size); ctx.translate(-w.x, -SURF);
+    ctx.globalAlpha = w.dead ? clamp((18 - w.t) / 3, 0, 1) : 1;
+    drawWormBody(pts, w.dead ? ['#55505a', '#a99aa2', '#bfb0b6', 'rgba(235,225,230,.5)'] : undefined);
+    const [hx, hy] = pts[pts.length - 2];
+    if (w.dead) { ctx.strokeStyle = '#1d1a20'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(hx - 2, hy - 3); ctx.lineTo(hx + 2, hy + 1); ctx.moveTo(hx + 2, hy - 3); ctx.lineTo(hx - 2, hy + 1); ctx.stroke(); }
+    ctx.restore();
+  }
+}
+
 // ---------- earthworms: they tunnel slowly, and crossing them lets air into the soil ----------
 const WORM_FADE = 45, AIR = 20;            // seconds a tunnel lasts, points for crossing one
 function addWorm(s, x, y) {
@@ -1917,6 +2093,13 @@ function updateWorms(dt) {
   S.wormTip = { x: S.tip.x, y: S.tip.y };
   for (const w of S.worms) {
     w.cd = Math.max(0, w.cd - dt);
+    if (w.up) {                                      // flooded out: head for the surface
+      w.ph += dt * 6; w.y -= (40 + 60 * Math.max(0, Math.sin(w.ph))) * dt; w.x = clamp(w.x + Math.sin(w.ph * 0.6) * 14 * dt, X0 + 24, WW - 24);
+      const last = w.trail[w.trail.length - 1];
+      if (!last || Math.hypot(w.x - last.x, w.y - last.y) >= 4) w.trail.push({ x: w.x, y: w.y, t: S.t, used: false });
+      if (w.y <= SURF + 3) { w.gone = true; S.storm.washed.push({ x: w.x, dead: w.up.dead, t: 0, ph: w.ph, dir: rand01() < 0.5 ? -1 : 1 }); }
+      continue;
+    }
     crawlWorm(S, w, dt, S.t);
     // your root tip pushes through a worm's tunnel
     if (tipMoved && w.cd <= 0 && w.trail.some(q => !q.used && Math.hypot(q.x - S.tip.x, q.y - S.tip.y) < 9)) {
@@ -1928,6 +2111,7 @@ function updateWorms(dt) {
       w.last = { x: w.x, y: w.y }; aerate(w.x, w.y);
     }
   }
+  S.worms = S.worms.filter(w => !w.gone);
 }
 function drawWormTrails() {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -1958,13 +2142,13 @@ function drawWorms() {
     if (pts.length > 4) drawWormBody(pts.reverse());
   }
 }
-function drawWormBody(pts) {
+function drawWormBody(pts, pal = ['#6d3b36', '#c87468', '#e3a08c', 'rgba(255,205,190,.55)']) {
   const n = pts.length - 1;
   const rad = i => { const u = i / n; return (u > 0.55 && u < 0.68 ? 4.9 : 4.1) * Math.min(1, 0.35 + Math.sin(Math.PI * clamp(u, 0.04, 0.95))); };
   const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
-  pts.forEach(([x, y], i) => dot(x, y, rad(i) + 1, '#6d3b36'));
-  pts.forEach(([x, y], i) => dot(x, y, rad(i), i / n > 0.55 && i / n < 0.68 ? '#e3a08c' : '#c87468'));
-  pts.forEach(([x, y], i) => dot(x - 0.4, y - rad(i) * 0.35, rad(i) * 0.42, 'rgba(255,205,190,.55)'));
+  pts.forEach(([x, y], i) => dot(x, y, rad(i) + 1, pal[0]));
+  pts.forEach(([x, y], i) => dot(x, y, rad(i), i / n > 0.55 && i / n < 0.68 ? pal[2] : pal[1]));
+  pts.forEach(([x, y], i) => dot(x - 0.4, y - rad(i) * 0.35, rad(i) * 0.42, pal[3]));
   ctx.strokeStyle = 'rgba(110,50,45,.5)'; ctx.lineWidth = 0.8;
   for (let i = 2; i < n - 1; i += 2) {
     const [x, y] = pts[i], [nx, ny] = pts[i + 1];
@@ -2972,7 +3156,7 @@ function drawHUD() {
   rr(wx, 12, 220, 122, 14); ctx.fillStyle = 'rgba(16,26,16,.62)'; ctx.fill();
   ctx.fillStyle = '#e9e3cf'; ctx.font = '600 12px system-ui, sans-serif';
   const label = S.mode === 'sandbox' ? 'SANDBOX' : S.mode === 'endless' ? 'ENDLESS' : (S.mode === 'daily' ? 'DAILY · ' : '') + SEASONS[S.seasonIdx].n.toUpperCase();
-  ctx.fillText(S.rain.on ? 'RAINING' : label, wx + 14, 32);
+  ctx.fillText(S.storm && S.storm.on ? 'THUNDERSTORM' : S.rain.on ? 'RAINING' : label, wx + 14, 32);
   ctx.fillStyle = '#ffe9a8'; ctx.font = '800 18px system-ui, sans-serif';
   ctx.fillText(S.mode === 'sandbox' ? 'Free play' : `Wave ${S.wave}`, wx + 14, 56);
   hudBar(wx + 14, 64, 190, 6, S.mode === 'campaign' || S.mode === 'daily' ? S.clock / 240 : (S.clock % 60) / 60, '#ffd36b', '#ffb347');
@@ -3064,6 +3248,7 @@ function render() {
     if (x < S.cam.x - 120 || x > S.cam.x + VW + 120) continue;
     drawCloud(x, c.y, c.s, 0.55 + 0.35 * L);
   }
+  drawStormSky();
   drawGround(L);
   drawUnderground(L);
   drawDecor();
@@ -3091,12 +3276,14 @@ function render() {
   for (const o of S.orbs) drawOrb(o);
   drawTip();
   drawFx();
+  drawStormWorld(false);
   if (!(mouse && mouse.strip)) drawSelection();
   ctx.restore();
   const nightA = 0.32 * (1 - L);
   if (nightA > 0.01 && S.rain.on === false) { ctx.fillStyle = `rgba(6,10,36,${nightA})`; ctx.fillRect(0, 0, VW, VH); }
   if (nightA > 0.01 && S.rain.on) { ctx.fillStyle = `rgba(6,10,36,${nightA})`; ctx.fillRect(0, 0, VW, VH); }
   if (S.cam.y > SURF) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, VW, VH); }
+  if (S.storm && S.storm.flash > 0) { ctx.fillStyle = `rgba(205,218,255,${0.24 * S.storm.flash * S.storm.flash})`; ctx.fillRect(0, 0, VW, VH); }
   if (stripOn()) drawStrip(L);
   drawHUD();
   drawAlarm(stripOn() ? STRIP_H + 3 : 0);
@@ -4031,14 +4218,14 @@ function refreshBar() {
   if (!S || S.death) return;
   document.querySelectorAll('[data-go]').forEach(b => {
     const k = b.dataset.go, cost = deployCost(k), n = threats(k).filter(alive).length;
-    b.querySelector('b').textContent = cost;
+    b.querySelector('b').textContent = `${S.nut < cost ? 'need' : 'costs'} ${cost}`;
     const out = S.defs.filter(d => d.type === k && !d.leaving).length;
     b.classList.toggle('out', out > 0);
     const alarm = n > 0 && !out;                        // pests about and nobody on the job
     b.classList.toggle('alarm', alarm);
-    b.querySelector('u').textContent = out ? `● ${out} out` : !alarm ? 'none out' : S.nut < cost ? `need ${cost}` : 'send now!';
+    b.querySelector('u').textContent = out ? `● ${out} out` : '0 out';
     b.classList.toggle('poor', S.nut < cost);
-    const em = b.querySelector('em'); em.hidden = !n; em.textContent = n;
+    const em = b.querySelector('em'); em.classList.toggle('none', !n); em.textContent = n ? `${n} pest${n > 1 ? 's' : ''}` : 'no pests';
   });
   const planting = S.sel && S.sel.startsWith('plant:');
   document.querySelector('#bar [data-k="water"]').classList.toggle('sel', S.sel === 'water');
@@ -4085,7 +4272,7 @@ S = fresh({ mode: 'sandbox', type: 'sprout' });
 running = true; lastT = performance.now(); requestAnimationFrame(frame);
 helperPortraits();
 showMenu(false);
-window.__garden = { deploy, severRoots, spawnTermite, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
+window.__garden = { deploy, severRoots, spawnTermite, updateStorm, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
 })();
 </script>
 </body>
