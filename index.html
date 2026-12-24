@@ -72,6 +72,10 @@
   .pips i.f { background: #ffd36b; }
   .price { margin-top: auto; align-self: stretch; text-align: center; font-weight: 700; font-size: 13px; border-radius: 9px; padding: 6px; background: #ffe08a; color: #1d2a1b; }
   .pick[disabled] .price { background: rgba(255,255,255,.12); color: #f3efe2; }
+  #endbar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+  #endbar p { width: 100%; margin: 0; text-align: center; font-size: 14px; opacity: .85; }
+  #endbar button { font: inherit; font-weight: 700; font-size: 16px; border-radius: 12px; padding: 12px 22px; cursor: pointer; border: 1px solid #4f6443; color: #f3efe2; background: rgba(255,255,255,.08); }
+  #endbar .again { background: linear-gradient(#ffe08a, #f2b84b); color: #1d2a1b; border: 0; }
   #hint { opacity: .7; font-size: 13px; margin: 10px 0 0; text-align: center; line-height: 1.55; max-width: 780px; }
   .overlay {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -125,6 +129,7 @@
       <button class="pill" data-a="view" hidden>Back to space</button>
     </div>
   </div>
+  <div id="endbar" hidden><p></p><button class="again">Plant again</button><button class="home">Main menu</button></div>
   <p id="hint"></p>
 </div>
 
@@ -825,7 +830,7 @@ function update(dt) {
       const cap = Math.min(14, 4 + Math.floor(p.stemH / 20));
       if (p.leaves < cap && p.hyd >= 30 && growIn(p) > 0) { p.leaves++; ensureLeafHp(p); }
     }
-    if (p.stemHp <= 0) { p.dead = true; burst(p.x, SURF - 10, '#8a6a3a', 20); note(p.x, SURF - 60, 'A plant wilted away'); }
+    if (p.stemHp <= 0) { p.dead = true; p.deadAt = S.t; burst(p.x, SURF - 10, '#8a6a3a', 20); note(p.x, SURF - 60, 'A plant wilted away'); }
   }
   if (!livePlants().length) return endGame(false, 'Every plant has wilted.');
 
@@ -1310,10 +1315,211 @@ function updateHawk(dt) {
 function rockAt(x, y) { return S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 5.9); }
 
 function endGame(won, text) {
+  if (S.over) return;
   S.over = true; S.won = won;
   oh.textContent = won ? 'Full bloom' : 'The garden fell';
   op.innerHTML = text + `<br><br>${S.kills} pests stopped · ${Math.floor(S.t)} s played · ${S.bossKills} bosses beaten · ${SAVE.album.length}/${STICKERS.length} stickers`;
-  showMenu(true);
+  if (won) showMenu(true); else startDeath(text);
+}
+
+// ---------- the end: the plant wilts, sheds its leaves, and gets an old-school send-off ----------
+const END_AT = 7;                       // seconds until the buttons appear
+function startDeath(cause) {
+  const plants = [...S.plants].sort((a, b) => b.stemH - a.stemH), last = plants[0];
+  const plant = newPlant(0, last.type);
+  plant.stemH = clamp(last.stemH * 1.3, 120, 190); plant.leaves = 8; ensureLeafHp(plant); plant.icon = true;
+  const rnd01 = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+  S.death = {
+    t: 0, cause, plant, name: TYPES[last.type].name, cm: Math.floor(last.stemH / 2), secs: Math.floor(S.t), kills: S.kills,
+    leaves: [], crumbs: [], next: 0.5, shown: false, chimed: false,
+    stars: Array.from({ length: 70 }, (_, i) => [rnd01(i, 1) * VW, rnd01(i, 2) * 300, 0.6 + rnd01(i, 3) * 1.6]),
+    flies: Array.from({ length: 14 }, (_, i) => [rnd01(i, 4) * VW, 300 + rnd01(i, 5) * 200, rnd01(i, 6) * 6]),
+    buf: Object.assign(document.createElement('canvas'), { width: 420, height: 380 })
+  };
+  S.focus = null; S.map = false; S.possessed = null; drag = false; target = null; pouring = false;
+  pan.classList.add('hide');
+  document.getElementById('bar').hidden = true; hintEl.textContent = '';
+}
+function funeralTune() {
+  if (!audio || !soundOn) return;
+  let at = 0;
+  for (const [f, len] of [[392, .42], [392, .3], [392, .12], [392, .5], [466, .3], [440, .14], [440, .3], [392, .14], [392, .3], [370, .14], [392, .9]]) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'square'; o.frequency.value = f / 2;
+    g.gain.setValueAtTime(0.07, audio.currentTime + at); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + at + len);
+    o.connect(g); g.connect(audio.destination); o.start(audio.currentTime + at); o.stop(audio.currentTime + at + len);
+    at += len;
+  }
+}
+const GROUND = 470;
+function updateDeath(dt) {
+  const D = S.death; D.t += dt;
+  if (D.t > 3.6 && !D.chimed) { D.chimed = true; funeralTune(); }
+  D.next -= dt;
+  if (D.next <= 0 && D.leaves.length < 90) {
+    D.next = D.t < 4 ? 0.09 : 0.45;
+    const fromPlant = D.t < 4;
+    D.leaves.push({
+      x: fromPlant ? VW / 2 + rnd(-60, 60) : rnd(0, VW), y: fromPlant ? GROUND - rnd(70, 260) : -20,
+      vy: rnd(28, 55), ph: rnd(0, 6), rot: rnd(0, 6), spin: rnd(-2.5, 2.5), size: rnd(11, 19),
+      col: ['#c9822f', '#a85a22', '#d9a93c', '#8a4b1f', '#b8702a'][Math.floor(rnd(0, 5))], floor: GROUND + rnd(-4, 60)
+    });
+  }
+  for (const q of D.leaves) if (q.y < q.floor) { q.ph += dt * 2.4; q.x += Math.sin(q.ph) * 46 * dt; q.y += q.vy * dt; q.rot += q.spin * dt; }
+  if (D.t > 3.8 && D.t < 6) for (let i = 0; i < 2; i++) D.crumbs.push({ x: VW / 2 + rnd(-150, 150), y: GROUND, vx: rnd(-60, 60), vy: rnd(-210, -60), r: rnd(2, 5) });
+  for (const c of D.crumbs) { c.vy += 420 * dt; c.x += c.vx * dt; c.y += c.vy * dt; }
+  D.crumbs = D.crumbs.filter(c => c.y < GROUND + 30);
+  if (D.t >= END_AT && !D.shown) { D.shown = true; showEndBar(); }
+}
+function showEndBar() {
+  const D = S.death, bar = document.getElementById('endbar');
+  bar.querySelector('p').textContent = `${D.cause} ${D.kills} pests stopped · ${D.secs} s played`;
+  bar.hidden = false;
+}
+function drawDeadPlant(D) {
+  const wilt = clamp((D.t - 0.4) / 2.6, 0, 1), sink = clamp((D.t - 3.1) / 1.2, 0, 1);
+  if (sink >= 1) return;
+  // draw the plant off to one side, then brown and bend it
+  const real = ctx, state = S, b = D.buf;
+  ctx = b.getContext('2d');
+  S = { t: state.t + D.t, seasonIdx: wilt > 0.75 ? 3 : 2, light: 1 - wilt * 0.5, cats: [], aphids: [], defs: [], up: {}, possessed: null, rain: { on: false } };
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, b.width, b.height);
+    ctx.setTransform(1.35, 0, 0, 1.35, b.width / 2, b.height - 10 - SURF * 1.35);
+    D.plant.wilt = wilt; drawPlant(D.plant);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = `rgba(112,74,34,${0.78 * wilt})`; ctx.fillRect(0, 0, b.width, b.height);
+    ctx.globalCompositeOperation = 'source-over';
+  } finally { ctx = real; S = state; }
+  ctx.save(); ctx.translate(VW / 2, GROUND); ctx.globalAlpha = 1 - sink;
+  ctx.transform(1, 0, -0.55 * wilt * wilt, 1 - 0.3 * wilt - 0.6 * sink, 0, 0);
+  ctx.drawImage(b, -b.width / 2, 10 - b.height);
+  ctx.restore();
+}
+function drawStone(D) {
+  const up = clamp((D.t - 3.8) / 2.2, 0, 1);
+  if (!up) return;
+  const e = 1 - Math.pow(1 - up, 3), shake = up < 1 ? Math.sin(D.t * 46) * 3 : 0;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, VW, GROUND + 2); ctx.clip();
+  ctx.translate(VW / 2 + shake, GROUND + 8 + (1 - e) * 270);
+  const shape = (w, h) => { ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(-w, -h + w); ctx.arc(0, -h + w, w, Math.PI, 0); ctx.lineTo(w, 0); ctx.closePath(); };
+  ctx.fillStyle = '#4b5058'; ctx.save(); ctx.translate(14, -6); shape(132, 262); ctx.fill(); ctx.restore();
+  const g = ctx.createLinearGradient(-132, -262, 132, 0); g.addColorStop(0, '#b9bec6'); g.addColorStop(0.55, '#8b919b'); g.addColorStop(1, '#666c76');
+  ctx.fillStyle = g; shape(132, 262); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; shape(120, 248); ctx.stroke();
+  ctx.fillStyle = 'rgba(40,44,50,.25)'; for (let i = 0; i < 60; i++) ctx.fillRect(-124 + (i * 53) % 246, -200 + (i * 97) % 196, 3, 3);
+  ctx.strokeStyle = 'rgba(40,44,50,.7)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(76, -228); ctx.lineTo(64, -200); ctx.lineTo(82, -176); ctx.lineTo(72, -150); ctx.moveTo(64, -200); ctx.lineTo(48, -190); ctx.stroke();
+  for (const [x, y, r] of [[-118, -8, 17], [-96, -2, 12], [110, -10, 15], [-128, -36, 9]]) { ctx.fillStyle = '#5c7a35'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.fillStyle = '#7d9c46'; ctx.beginPath(); ctx.arc(x - 3, y - 4, r * 0.55, 0, 7); ctx.fill(); }
+  const carve = (text, y, size) => {
+    ctx.font = `900 ${size}px Georgia, "Times New Roman", serif`;
+    const k = Math.min(1, 224 / ctx.measureText(text).width);
+    ctx.font = `900 ${Math.floor(size * k)}px Georgia, "Times New Roman", serif`;
+    ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillText(text, 1.5, y + 1.5); ctx.fillStyle = '#2d3138'; ctx.fillText(text, 0, y);
+  };
+  ctx.textAlign = 'center';
+  carve('R.I.P.', -178, 58); carve(D.name, -122, 40); carve(`grew ${D.cm} cm tall`, -86, 24); carve('gone, but rooted', -52, 20);
+  ctx.textAlign = 'left'; ctx.restore();
+}
+function drawGhost(D) {
+  const t = D.t - 5.6;
+  if (t < 0) return;
+  const x = VW / 2 + 190 + Math.sin(t * 1.3) * 34, y = GROUND - 40 - Math.min(230, t * 58) + Math.sin(t * 2.2) * 8;
+  ctx.save(); ctx.translate(x, y); ctx.globalAlpha = 0.75 * clamp(t, 0, 1);
+  const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 60); g.addColorStop(0, 'rgba(210,255,225,.55)'); g.addColorStop(1, 'rgba(210,255,225,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 60, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e4fff0'; ctx.beginPath(); ctx.moveTo(-18, 6); ctx.bezierCurveTo(-20, -26, 20, -26, 18, 6);
+  ctx.quadraticCurveTo(16, 28, 4, 36); ctx.quadraticCurveTo(8, 26, -2, 24); ctx.quadraticCurveTo(-18, 24, -18, 6); ctx.fill();
+  for (const side of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, -18); ctx.quadraticCurveTo(side * 26, -44, side * 30, -24); ctx.quadraticCurveTo(side * 16, -16, 0, -18); ctx.fill(); }
+  ctx.fillStyle = '#2c4636'; ctx.beginPath(); ctx.arc(-7, -2, 2.8, 0, 7); ctx.arc(7, -2, 2.8, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#2c4636'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 6, 5, 0.3, 2.84); ctx.stroke();
+  ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.ellipse(0, -36, 15, 4.5, 0, 0, 7); ctx.stroke();
+  ctx.restore();
+}
+function drawDeath() {
+  const D = S.death, t = D.t, night = clamp((t - 0.8) / 3.2, 0, 1);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND);
+  sky.addColorStop(0, css(mixc([110, 176, 224], [9, 10, 34], night))); sky.addColorStop(1, css(mixc([206, 232, 240], [66, 52, 98], night)));
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = '#fff'; for (const [x, y, r] of D.stars) { ctx.globalAlpha = night * 0.8; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  const orb = (x, y, r, col, glow) => { const g = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.6); g.addColorStop(0, glow); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.6, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+  if (night < 1) orb(150, 130 + night * 420, 40, '#ffb65a', 'rgba(255,150,60,.6)');
+  const my = 130 + (1 - night) * 420;
+  orb(770, my, 48, '#f3efd8', 'rgba(220,225,255,.35)');
+  ctx.fillStyle = 'rgba(160,160,150,.35)'; for (const [dx, dy, r] of [[-14, -10, 11], [16, 8, 8], [-4, 22, 6]]) { ctx.beginPath(); ctx.arc(770 + dx, my + dy, r, 0, 7); ctx.fill(); }
+  // hills, a bare tree and an iron fence
+  for (const [base, amp, col] of [[390, 34, [52, 50, 82]], [430, 24, [31, 34, 55]]]) {
+    ctx.fillStyle = css(mixc([96, 150, 92], col, night)); ctx.beginPath(); ctx.moveTo(0, VH);
+    for (let x = 0; x <= VW; x += 24) ctx.lineTo(x, base + Math.sin(x * 0.011 + base) * amp);
+    ctx.lineTo(VW, VH); ctx.fill();
+  }
+  ctx.strokeStyle = '#140f1c'; ctx.lineCap = 'round';
+  const branch = (x, y, a, len, w, depth) => {
+    const nx = x + Math.cos(a) * len, ny = y + Math.sin(a) * len;
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo((x + nx) / 2 + 7, (y + ny) / 2, nx, ny); ctx.stroke();
+    if (depth) { branch(nx, ny, a - 0.6, len * 0.72, w * 0.62, depth - 1); branch(nx, ny, a + 0.5, len * 0.68, w * 0.62, depth - 1); }
+  };
+  ctx.globalAlpha = night; branch(110, GROUND, -1.66, 105, 22, 4); ctx.globalAlpha = 1;
+  ctx.strokeStyle = `rgba(16,14,24,${0.35 + 0.65 * night})`; ctx.lineWidth = 4;
+  for (let x = 14; x < VW; x += 34) { if (Math.abs(x - VW / 2) < 190) continue; ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, GROUND - 58); ctx.moveTo(x - 6, GROUND - 52); ctx.lineTo(x, GROUND - 66); ctx.lineTo(x + 6, GROUND - 52); ctx.stroke(); }
+  for (const [a, b] of [[0, VW / 2 - 190], [VW / 2 + 190, VW]]) { ctx.beginPath(); ctx.moveTo(a, GROUND - 40); ctx.lineTo(b, GROUND - 40); ctx.moveTo(a, GROUND - 12); ctx.lineTo(b, GROUND - 12); ctx.stroke(); }
+  // little older graves behind
+  for (const [x, h] of [[240, 62], [690, 74], [860, 50]]) {
+    ctx.fillStyle = css(mixc([150, 156, 164], [66, 68, 92], night)); ctx.beginPath(); ctx.moveTo(x - 22, GROUND); ctx.lineTo(x - 22, GROUND - h + 22); ctx.arc(x, GROUND - h + 22, 22, Math.PI, 0); ctx.lineTo(x + 22, GROUND); ctx.fill();
+    ctx.fillStyle = 'rgba(20,20,32,.6)'; ctx.fillRect(x - 3, GROUND - h + 12, 6, 24); ctx.fillRect(x - 10, GROUND - h + 19, 20, 6);
+  }
+  // the earth
+  const soil = ctx.createLinearGradient(0, GROUND, 0, VH); soil.addColorStop(0, css(mixc([122, 84, 48], [52, 36, 40], night))); soil.addColorStop(1, '#170f12');
+  ctx.fillStyle = soil; ctx.fillRect(0, GROUND, VW, VH - GROUND);
+  ctx.fillStyle = css(mixc([90, 150, 70], [38, 62, 52], night));
+  for (let x = 0; x < VW; x += 13) { ctx.beginPath(); ctx.moveTo(x, GROUND + 2); ctx.lineTo(x + 4, GROUND - 8 - (x % 5) * 2); ctx.lineTo(x + 9, GROUND + 2); ctx.fill(); }
+  drawStone(D);
+  drawDeadPlant(D);
+  const mound = clamp((t - 3.2) / 1.2, 0, 1);
+  if (mound) { ctx.fillStyle = css(mixc([110, 76, 44], [62, 42, 42], night)); ctx.beginPath(); ctx.ellipse(VW / 2, GROUND + 22, 168, 30 * mound, 0, Math.PI, 0); ctx.ellipse(VW / 2, GROUND + 22, 168, 9, 0, 0, Math.PI); ctx.fill(); }
+  ctx.fillStyle = '#6a4930'; for (const c of D.crumbs) { ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, 7); ctx.fill(); }
+  // a flower laid, a candle, and a worm coming to pay its respects
+  if (t > 6) {
+    ctx.globalAlpha = clamp(t - 6, 0, 1);
+    ctx.fillStyle = '#e9e1cf'; ctx.fillRect(VW / 2 - 178, GROUND - 8, 12, 30);
+    orb(VW / 2 - 172, GROUND - 18, 5 + Math.sin(t * 5) * 0.4, '#ffd56b', 'rgba(255,180,60,.55)');
+    ctx.strokeStyle = '#4f8a2a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(VW / 2 + 96, GROUND + 30); ctx.lineTo(VW / 2 + 140, GROUND + 8); ctx.stroke();
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = '#e86f8f'; ctx.beginPath(); ctx.arc(VW / 2 + 140 + Math.cos(i * 1.256) * 8, GROUND + 8 + Math.sin(i * 1.256) * 8, 6, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(VW / 2 + 140, GROUND + 8, 4.5, 0, 7); ctx.fill();
+    const wx = VW / 2 - 108, pts = []; for (let i = 0; i <= 26; i++) pts.push([wx - 30 + i * 2.2, GROUND + 30 - Math.sin(i / 26 * Math.PI) * 12 - (i > 18 ? (i - 18) * (2 + Math.sin(t * 2)) : 0)]);
+    drawWormBody(pts);
+    ctx.globalAlpha = 1;
+  }
+  // a crow comes to sit on the stone
+  if (t > 6.4) {
+    const k = clamp((t - 6.4) / 1.3, 0, 1), x = lerp(VW + 40, VW / 2 + 62, k), y = lerp(80, GROUND - 246, k) - Math.sin(k * Math.PI) * 40;
+    drawBird({ x, y, dir: -1, ph: t * 11, perched: k >= 1, peck: false });
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.translate(x, y); ctx.scale(-0.75, 0.75); ctx.fillStyle = 'rgba(12,10,18,.86)';
+    ctx.beginPath(); ctx.ellipse(-2, 0, 15, 9, -0.15, 0, 7); ctx.ellipse(11, -7, 7, 6.5, 0, 0, 7); ctx.fill(); ctx.restore();
+  }
+  drawGhost(D);
+  for (const q of D.leaves) {
+    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot); ctx.scale(1, q.y < q.floor ? 0.5 + 0.5 * Math.abs(Math.cos(q.ph)) : 0.45);
+    ctx.fillStyle = q.col; ctx.beginPath(); ctx.moveTo(-q.size, 0); ctx.quadraticCurveTo(0, -q.size * 0.75, q.size, 0); ctx.quadraticCurveTo(0, q.size * 0.75, -q.size, 0); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,30,10,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-q.size, 0); ctx.lineTo(q.size, 0); ctx.stroke();
+    ctx.restore();
+  }
+  // drifting fog and fireflies
+  for (let i = 0; i < 6; i++) {
+    const x = ((i * 210 + t * (14 + i * 4)) % (VW + 400)) - 200, y = GROUND - 6 + (i % 3) * 22;
+    const g = ctx.createRadialGradient(x, y, 10, x, y, 170); g.addColorStop(0, `rgba(190,190,225,${0.17 * night})`); g.addColorStop(1, 'rgba(190,190,225,0)');
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.34); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 170, 0, 7); ctx.fill(); ctx.restore();
+  }
+  for (const [x, y, ph] of D.flies) { const fx = x + Math.sin(t * 0.7 + ph) * 26, fy = y + Math.cos(t * 0.9 + ph * 2) * 18; ctx.fillStyle = `rgba(220,255,130,${0.8 * night})`; ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 7); ctx.fill(); ctx.fillStyle = `rgba(220,255,130,${0.18 * night})`; ctx.beginPath(); ctx.arc(fx, fy, 9, 0, 7); ctx.fill(); }
+  if (t > 4.6) {
+    const k = clamp((t - 4.6) / 0.5, 0, 1);
+    ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(70 + (1 - k) * 40)}px "Courier New", monospace`; ctx.globalAlpha = k;
+    ctx.fillStyle = '#1a0f22'; ctx.fillText('GAME OVER', VW / 2 + 5, 93); ctx.fillStyle = '#ffdc7a'; ctx.fillText('GAME OVER', VW / 2, 88);
+    ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  }
 }
 
 // ---------- drawing ----------
@@ -1360,7 +1566,7 @@ function drawStrip(L) {
   ctx.restore();
   S.cam = cam; viewW = VW;
   ctx.fillStyle = pests.length ? '#ff5a44' : 'rgba(255,255,255,.5)'; ctx.fillRect(0, STRIP_H, VW, 3);
-  const text = pests.length ? `SURFACE: ${pests.length} pest${pests.length > 1 ? 's' : ''}. Tap to go up` : 'SURFACE: all clear. Tap to go up';
+  const text = pests.length ? `SURFACE: ${pests.length} pest${pests.length > 1 ? 's' : ''}. Tap to see your plant` : 'SURFACE: all clear. Tap to see your plant';
   ctx.font = '700 14px system-ui, sans-serif';
   const tw = ctx.measureText(text).width + 20;
   rr(8, 8, tw, 24, 8); ctx.fillStyle = pests.length ? 'rgba(150,30,20,.85)' : 'rgba(12,18,12,.7)'; ctx.fill();
@@ -2098,7 +2304,24 @@ function drawForm(p, P, T, stemCol, bare) {
     for (let u = 0.1; u < 1; u += 0.11) { const q = bez(u, P, p.x); for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(q.x + d * 8, q.y); ctx.lineTo(q.x + d * 13, q.y - 3); ctx.stroke(); } }
   }
 }
+// a small grave where a plant was lost, with its last leaves coming down
+function fallingLeaf(x, y, rot, size) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = '#b8742c'; ctx.beginPath(); ctx.ellipse(0, 0, size, size * 0.45, 0, 0, 7); ctx.fill(); ctx.restore(); }
+function drawGraveMini(p) {
+  const age = S.t - (p.deadAt === undefined ? -9 : p.deadAt), up = clamp((age - 0.6) / 1.6, 0, 1);
+  ctx.fillStyle = '#5a3d26'; ctx.beginPath(); ctx.ellipse(p.x, SURF, 30, 7, 0, Math.PI, 0); ctx.fill();
+  if (up) {
+    ctx.save(); ctx.beginPath(); ctx.rect(p.x - 30, SURF - 70, 60, 70); ctx.clip(); ctx.translate(p.x, SURF - 2 + (1 - up) * 46);
+    ctx.fillStyle = '#8f96a0'; ctx.beginPath(); ctx.moveTo(-17, 0); ctx.lineTo(-17, -28); ctx.arc(0, -28, 17, Math.PI, 0); ctx.lineTo(17, 0); ctx.fill();
+    ctx.fillStyle = '#2d3138'; ctx.font = '800 11px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('R.I.P.', 0, -22); ctx.textAlign = 'left';
+    ctx.restore();
+  }
+  if (age < 3.5) for (let i = 0; i < 9; i++) fallingLeaf(p.x + (i - 4) * 9 + Math.sin(i * 2.1 + age * 3) * 14, Math.min(SURF - 3, SURF - p.stemH * (0.5 + (i % 4) * 0.16) + age * 62), age * 3 + i, 7);
+}
 function drawPlant(p) {
+  if (!p.dead && !p.icon && p.wilt > 0.45) for (let i = 0; i < 3; i++) {     // thirsty: leaves start to drop
+    const k = (S.t * 0.35 + i / 3 + p.x * 0.001) % 1;
+    fallingLeaf(p.x + (i - 1) * 18 + Math.sin(k * 9 + i) * 10, SURF - p.stemH * 0.7 * (1 - k) - 3, k * 8 + i, 6);
+  }
   const P = plantGeom(p);
   const T = TYPES[p.type];
   const wilt = p.wilt;
@@ -2142,7 +2365,7 @@ function drawPlant(p) {
   ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
   ctx.strokeStyle = stemCol; ctx.lineWidth = 7 + thick;
   ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
-  if (p.dead) { ctx.fillStyle = 'rgba(40,30,20,.8)'; ctx.beginPath(); ctx.ellipse(p.x, SURF - 8, 20, 6, 0, 0, 7); ctx.fill(); return; }
+  if (p.dead) { drawGraveMini(p); return; }
   ensureLeafHp(p);
   drawForm(p, P, T, stemCol, bare);
   for (let i = 0; i < p.leaves; i++) {
@@ -3206,11 +3429,12 @@ function frame(now) {
   if (!running) return;
   const dt = Math.min(0.05, (now - lastT) / 1000 || 0);
   lastT = now;
-  if (S && S.space) { if (!S.paused) updateSpace(dt); }
+  if (S && S.death) updateDeath(dt);
+  else if (S && S.space) { if (!S.paused) updateSpace(dt); }
   else if (S && S.map) {}
   else if (S && !S.over && !S.paused) { update(dt); updateCamera(dt); if (!S.spaceSeen && !S.over && S.plants.some(p => !p.dead && p.stemH >= 200)) startSpace(true); }
   else if (S && !S.over) { updateCamera(dt); }
-  if (S) { if (S.space) drawSpace(); else if (S.map) drawMap(); else render(); }
+  if (S) { if (S.death) drawDeath(); else if (S.space) drawSpace(); else if (S.map) drawMap(); else render(); }
   requestAnimationFrame(frame);
 }
 
@@ -3285,7 +3509,11 @@ function showMenu(afterGame) {
   ov.classList.remove('hide');
   if (!afterGame) { oh.textContent = 'Deep Roots'; op.textContent = 'Grow up, dig down, defend your garden.'; }
 }
+function hideEnd() { document.getElementById('endbar').hidden = true; document.getElementById('bar').hidden = false; }
+document.querySelector('#endbar .again').onclick = () => start(S.mode, chosenType);
+document.querySelector('#endbar .home').onclick = () => { S.death = null; hideEnd(); showMenu(true); };
 function start(mode, type) {
+  hideEnd();
   S = fresh({ mode, type });
   S.started = true;
   ov.classList.add('hide');
@@ -3407,6 +3635,7 @@ function viewPlant() {
 }
 
 cv.addEventListener('pointerdown', e => {
+  if (S && S.death) { if (S.death.t > 1.5 && S.death.t < END_AT) S.death.t = END_AT; return; }   // tap to skip ahead
   if (S && S.space) { if (!S.paused) spaceTap(e); return; }
   if (!S || S.over || S.paused) return;
   if (S.map) { mapTap(e); return; }
@@ -3437,7 +3666,10 @@ cv.addEventListener('pointerdown', e => {
     S.fruit += pl.fruitCount; note(pl.x, topY(pl) - 24, '+' + pl.fruitCount + ' fruit'); pl.fruitCount = 0; return;
   }
   // a tap in the surface window takes you up there (with a tool picked, it still works from below)
-  if (p.strip && !S.sel && !S.possessed) { lookAt({ x: p.x, y: SURF, who: 'surface' }); S.focus.stay = true; }
+  if (p.strip && !S.sel && !S.possessed) {          // go to the plant nearest your tap, not to bare ground
+    const home = livePlants().sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+    if (home) { S.atPlant = home; lookAt({ x: home.x, y: SURF, who: 'surface' }); S.focus.stay = true; }
+  }
   if (S.possessed) { if (guardAt(p.x, p.y, p.strip ? 60 : 40) === S.possessed) { S.possessed = null; return; } drag = true; target = p; return; }
   if (S.sel === 'water') { pouring = true; return; }
   if (S.sel && S.sel.startsWith('plant:')) { placePlant(S.sel.slice(6), p.x); return; }
@@ -3508,7 +3740,7 @@ document.querySelectorAll('#bar [data-a]').forEach(b => b.addEventListener('clic
 pan.addEventListener('click', e => { if (e.target === pan) closePanel(); });
 
 function refreshBar() {
-  if (!S) return;
+  if (!S || S.death) return;
   document.querySelectorAll('[data-go]').forEach(b => {
     const k = b.dataset.go, cost = deployCost(k), n = threats(k).filter(alive).length;
     b.querySelector('b').textContent = cost;
