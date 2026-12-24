@@ -44,6 +44,10 @@
   .tile u { text-decoration: none; font-size: 11px; line-height: 13px; height: 13px; color: #6f7f66; white-space: nowrap; }
   .tile.out u { color: #9dfb6a; font-weight: 800; }
   .tile.out { border-color: #8fe86a; }
+  .tile.alarm { animation: alarm 1s ease-in-out infinite; border-color: #ff6a50; }
+  .tile.alarm u { color: #fff; font-weight: 800; }
+  @keyframes alarm { 0%, 100% { background: #4a2620; box-shadow: 0 0 0 0 rgba(255,74,52,0); } 50% { background: #c4331f; box-shadow: 0 0 12px 2px rgba(255,74,52,.75); } }
+  @media (prefers-reduced-motion: reduce) { .tile.alarm { animation: none; background: #a52d1c; } }
   .tile svg { width: 27px; height: 27px; margin-bottom: 5px; color: #ffe08a; }
   .tile.tool { background: linear-gradient(#3b3524, #2a2618); border-color: #574c2e; }
   .tile b { position: absolute; top: 3px; right: 6px; font-size: 11px; color: #ffd36b; }
@@ -4030,7 +4034,9 @@ function refreshBar() {
     b.querySelector('b').textContent = cost;
     const out = S.defs.filter(d => d.type === k && !d.leaving).length;
     b.classList.toggle('out', out > 0);
-    b.querySelector('u').textContent = out ? `● ${out} out` : 'none out';
+    const alarm = n > 0 && !out;                        // pests about and nobody on the job
+    b.classList.toggle('alarm', alarm);
+    b.querySelector('u').textContent = out ? `● ${out} out` : !alarm ? 'none out' : S.nut < cost ? `need ${cost}` : 'send now!';
     b.classList.toggle('poor', S.nut < cost);
     const em = b.querySelector('em'); em.hidden = !n; em.textContent = n;
   });
