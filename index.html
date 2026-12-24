@@ -360,7 +360,7 @@ function fresh(o) {
     phase: 0.3, light: 0.5, rain: { on: false, left: 0, next: 8, intensity: 1 }, wet: 0, spawnAcc: 0, drops: [],
     tank: 40, nut: o.mode === 'sandbox' ? 999 : 120, rootHp: 100, rootMax: 100, fruit: 0,
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
-    rocks: [], caves: [], skels: [], card: null, fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
+    rocks: [], caves: [], skels: [], fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: MID, y: SURF + 40 }, lastFree: { x: MID, y: SURF + 40 }, stuckT: 0, tipNote: 0,
     up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
@@ -1384,7 +1384,6 @@ function addSkel(kind, x, y) {
   S.rocks = S.rocks.filter(r => Math.abs(r.x - x) > 215 + r.r || Math.abs(r.y - y) > 105 + r.r);
 }
 function updateSkeletons(dt) {
-  if (S.card && (S.card.t -= dt) <= 0) S.card = null;
   for (const k of S.skels) {
     if (Math.abs(S.tip.x - k.x) > 420 || Math.abs(S.tip.y - k.y) > 320) continue;
     const D = SKEL[k.kind];
@@ -1397,7 +1396,7 @@ function updateSkeletons(dt) {
       if (k.w[i] > 0 && k.w[i] < 1) k.w[i] = Math.min(1, k.w[i] + dt * 1.4);
     });
     if (!k.done && k.w.every(Boolean)) {
-      k.done = true; S.nut += 2000; S.card = { name: D.name, fact: D.fact, t: 8 };
+      k.done = true; S.nut += 2000; announce(`★ ${D.name} dug up! +2,000`);
       for (let i = 0; i < 6; i++) burst(k.x + rnd(-160, 160), k.y + rnd(-70, 60), '#ffe27a', 14);
       if (!MUSEUM.includes(D.name)) { MUSEUM.push(D.name); try { localStorage.setItem('deeproots-museum', JSON.stringify(MUSEUM)); } catch (e) {} }
     }
@@ -1520,17 +1519,6 @@ function drawWraps() {
     });
   }
 }
-function drawFindCard() {
-  if (!S.card) return;
-  const w = 520, x = VW / 2 - w / 2, y = 150;
-  rr(x, y, w, 118, 18); ctx.fillStyle = 'rgba(46,32,14,.94)'; ctx.fill(); ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd36b'; ctx.font = '700 15px system-ui, sans-serif'; ctx.fillText('YOU DUG IT UP!  +2,000 nutrients', VW / 2, y + 28);
-  ctx.fillStyle = '#fff6df'; ctx.font = '800 30px system-ui, sans-serif'; ctx.fillText(S.card.name, VW / 2, y + 66);
-  ctx.font = '600 17px system-ui, sans-serif'; ctx.fillText(S.card.fact, VW / 2, y + 96);
-  ctx.textAlign = 'left';
-}
-
 // ---------- little things buried in the soil, just to look at ----------
 const DECOR = {
   Topsoil: ['worm', 'burrow', 'coin', 'worm', 'pot'], Clay: ['pot', 'coin', 'bone', 'snail', 'burrow'],
@@ -2394,19 +2382,15 @@ function drawAlarm(top) {
   lastRed = red;
   if (!list.length) return;
   const pulse = 0.5 + 0.5 * Math.sin(S.t * 7);
-  if (red) { ctx.strokeStyle = `rgba(255,50,30,${0.35 + 0.55 * pulse})`; ctx.lineWidth = 12; ctx.strokeRect(6, 6, VW - 12, VH - 12); }
-  const rows = list.slice(0, 3), w = 500, rh = 40, x = 14, y0 = VH - 30 - rows.length * (rh + 5);
-  rows.forEach((q, i) => {
-    const y = y0 + i * (rh + 5);
-    alarmHits.push({ x, y, w, h: rh, q });
-    rr(x, y, w, rh, 9); ctx.fillStyle = q.red ? `rgba(${150 + 50 * pulse | 0},28,18,.94)` : 'rgba(140,95,10,.92)'; ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = '800 14px system-ui, sans-serif';
-    ctx.fillText(`${q.red ? 'DANGER' : 'Watch out'}: ${q.who} ${q.what}`, x + 12, y + 17);
-    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText('Fix: ' + q.how, x + 12, y + 33);
-    ctx.fillStyle = '#fff'; ctx.font = '800 13px system-ui, sans-serif'; ctx.fillText('GO \u203a', x + w - 44, y + 25);
-  });
-  if (list.length > 3) { ctx.fillStyle = '#fff'; ctx.font = '700 12px system-ui, sans-serif'; ctx.fillText(`+${list.length - 3} more`, x + w + 10, VH - 40); }
+  if (red) { ctx.strokeStyle = `rgba(255,50,30,${0.3 + 0.45 * pulse})`; ctx.lineWidth = 5; ctx.strokeRect(2.5, 2.5, VW - 5, VH - 5); }
+  // one slim line for the most urgent danger; tap it to go there
+  const rows = list.slice(0, 3), q = list[0];
+  ctx.font = '700 15px system-ui, sans-serif';
+  const text = `${q.who} ${q.what}${list.length > 1 ? '  +' + (list.length - 1) : ''}  \u203a`;
+  const w = ctx.measureText(text).width + 24, h = 32, x = 12, y = VH - h - 12;
+  alarmHits.push({ x, y, w, h, q });
+  rr(x, y, w, h, 16); ctx.fillStyle = q.red ? `rgba(${150 + 50 * pulse | 0},28,18,.88)` : 'rgba(140,95,10,.85)'; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(text, x + 12, y + 21);
   // arrows to anything dangerous that is off the screen
   for (const q of rows) {
     if (!q.red || (top && q.y < 320)) continue;
@@ -2573,7 +2557,6 @@ function render() {
   if (nightA > 0.01 && S.rain.on) { ctx.fillStyle = `rgba(6,10,36,${nightA})`; ctx.fillRect(0, 0, VW, VH); }
   if (S.cam.y > SURF) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, VW, VH); }
   if (stripOn()) drawStrip(L);
-  drawFindCard();
   drawHUD();
   drawAlarm(stripOn() ? STRIP_H + 3 : 0);
 }
@@ -3017,7 +3000,7 @@ function openPanel(kind) {
       h += `<span class="stick ${got ? 'got' : ''}"><i>${got ? '★' : '?'}</i>${got ? s : 'Unknown'}</span>`;
     }
     h += `</div><h2 style="margin-top:18px">Dinosaur museum</h2><p>${MUSEUM.length} of ${SKEL_ORDER.length} skeletons dug up. Wind your root round all four glowing spots.</p><div>`;
-    for (const k of SKEL_ORDER) { const got = MUSEUM.includes(SKEL[k].name); h += `<span class="stick ${got ? 'got' : ''}"><i>${got ? '★' : '?'}</i>${got ? SKEL[k].name : 'Still buried'}</span>`; }
+    for (const k of SKEL_ORDER) { const got = MUSEUM.includes(SKEL[k].name); h += `<span class="stick ${got ? 'got' : ''}"><i>${got ? '★' : '?'}</i>${got ? SKEL[k].name + '<br><small>' + SKEL[k].fact + '</small>' : 'Still buried'}</span>`; }
     h += `</div><button class="btn ghost" data-close>Close</button>`;
     panc.innerHTML = h;
   }
@@ -3098,7 +3081,7 @@ cv.addEventListener('pointerdown', e => {
   const rc = cv.getBoundingClientRect(), px = (e.clientX - rc.left) * VW / rc.width, py = (e.clientY - rc.top) * VH / rc.height;
   if (S.focus && inBox(BACK, px, py)) { S.focus = null; return; }
   const hit = alarmHits.find(h => inBox(h, px, py));
-  if (hit) { lookAt(hit.q); return; }
+  if (hit) { lookAt(hit.q); announce('Fix: ' + hit.q.how); return; }
   if (px > VW - 190 && py > VH - 110) { toggleMap(); return; }
   const p = toWorld(e); mouse = p;
   cv.setPointerCapture(e.pointerId);
