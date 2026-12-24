@@ -105,6 +105,7 @@
     <button class="gk act" data-a="view">View plant</button>
     <button class="gk act" data-a="up">Upgrades</button>
     <button class="gk act" data-a="album">Album</button>
+    <button class="gk act" data-a="sound">Alarm sound: on</button>
     <button class="gk act" data-a="menu">Menu</button>
   </div>
   <p id="hint"></p>
@@ -1804,6 +1805,75 @@ function drawSelection() {
   }
 }
 
+// ---------- alarm: what is coming, what it will do, and who can stop it ----------
+let soundOn = true, audio = null, lastRed = 0, lastBeep = -10;
+addEventListener('pointerdown', () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {} });
+function beep() {
+  if (!audio || !soundOn) return;
+  for (const [at, f] of [[0, 660], [0.16, 880]]) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.12, audio.currentTime + at); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + at + 0.14);
+    o.connect(g); g.connect(audio.destination); o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.15);
+  }
+}
+function dangers() {
+  const out = [], live = livePlants();
+  if (!live.length) return out;
+  const has = t => S.defs.some(d => d.type === t);
+  const fix = (...types) => { const t = types.find(has); return t ? `your ${t} can stop it, or tap it` : `tap it, or place ${/^[aeiou]/.test(types[0]) ? 'an' : 'a'} ${types[0]}`; };
+  const add = (red, who, what, how, x, y, near) => out.push({ red, who, what, how, x, y, near });
+  const nameAt = x => TYPES[nearestLivePlant(x).type].name;
+  const gap = q => Math.abs(q.x - nearestLivePlant(q.x).x);
+  for (const c of S.cats) {
+    if (!(c.hp > 0)) continue;
+    const d = gap(c), name = c.boss ? 'Cutworm King' : 'Caterpillar';
+    if (d < 700) add(d < 250, name, d < 40 ? `is eating your ${nameAt(c.x)}'s stem` : `is ${Math.round(d / 2)} cm from your ${nameAt(c.x)}`, fix('frog'), c.x, SURF - 8, d);
+  }
+  for (const a of S.aphids) if (!a.dead) add(true, 'Aphid', `is eating a ${nameAt(a.x)} leaf`, fix('ladybug', 'ant'), a.x, a.y, 30);
+  for (const h of S.hoppers) if (alive(h)) add(h.state === 'chew', 'Grasshopper', h.state === 'chew' ? 'is eating your leaves' : 'is hopping towards your leaves', fix('bird'), h.x, h.y, gap(h));
+  if (S.hawk && S.hawk.hp > 0) add(S.hawk.state === 'dive', 'Hawk', S.hawk.state === 'dive' ? 'is diving at your plant!' : 'is circling overhead', fix('bird'), S.hawk.x, S.hawk.y, 60);
+  for (const m of S.termites) {
+    if (m.dead || !m.target) continue;
+    const d = Math.hypot(m.target.x - m.x, m.target.y - m.y);
+    add(d < 160, 'Termite', m.chew > 0 ? 'is chewing through your root!' : `is ${Math.round(d / 2)} cm from your root`, fix('ant'), m.x, m.y, d);
+  }
+  for (const [list, who] of [[S.moles, 'Mole'], [S.grubs, 'Grub']]) for (const m of list) {
+    if (m.dead) continue;
+    let d = 1e9;
+    for (let i = 0; i < S.trail.length; i += 3) d = Math.min(d, Math.hypot(S.trail[i].x - m.x, S.trail[i].y - m.y));
+    if (d < 180) add(d < 60, who, d < 30 ? 'is biting your roots' : `is ${Math.round(d / 2)} cm from your roots`, fix('ant'), m.x, m.y, d);
+  }
+  return out.sort((a, b) => (b.red - a.red) || (a.near - b.near));
+}
+function drawAlarm(top) {
+  const list = dangers(), red = list.filter(q => q.red).length;
+  if (red > lastRed && S.t - lastBeep > 3) { beep(); lastBeep = S.t; }
+  lastRed = red;
+  if (!list.length) return;
+  const pulse = 0.5 + 0.5 * Math.sin(S.t * 7);
+  if (red) { ctx.strokeStyle = `rgba(255,50,30,${0.35 + 0.55 * pulse})`; ctx.lineWidth = 12; ctx.strokeRect(6, 6, VW - 12, VH - 12); }
+  const rows = list.slice(0, 3), w = 500, rh = 40, x = 14, y0 = VH - 30 - rows.length * (rh + 5);
+  rows.forEach((q, i) => {
+    const y = y0 + i * (rh + 5);
+    rr(x, y, w, rh, 9); ctx.fillStyle = q.red ? `rgba(${150 + 50 * pulse | 0},28,18,.94)` : 'rgba(140,95,10,.92)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '800 14px system-ui, sans-serif';
+    ctx.fillText(`${q.red ? 'DANGER' : 'Watch out'}: ${q.who} ${q.what}`, x + 12, y + 17);
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '600 12px system-ui, sans-serif';
+    ctx.fillText('Fix: ' + q.how, x + 12, y + 33);
+  });
+  if (list.length > 3) { ctx.fillStyle = '#fff'; ctx.font = '700 12px system-ui, sans-serif'; ctx.fillText(`+${list.length - 3} more`, x + w + 10, VH - 40); }
+  // arrows to anything dangerous that is off the screen
+  for (const q of rows) {
+    if (!q.red || (top && q.y < 320)) continue;
+    const px = q.x - S.cam.x, py = q.y - S.cam.y;
+    if (px >= 0 && px <= VW && py >= 0 && py <= VH) continue;
+    const ax = clamp(px, 30, VW - 30), ay = clamp(py, top + 40, VH - 170), a = Math.atan2(py - ay, px - ax);
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.fillStyle = '#ff4a34';
+    ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-9, -12); ctx.lineTo(-9, 12); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+}
+
 function drawHUD() {
   const top = stripOn() ? STRIP_H + 3 : 0;
   ctx.save(); ctx.translate(0, top);
@@ -1951,6 +2021,7 @@ function render() {
   if (S.cam.y > SURF) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, VW, VH); }
   if (stripOn()) drawStrip(L);
   drawHUD();
+  drawAlarm(stripOn() ? STRIP_H + 3 : 0);
 }
 
 const clouds = Array.from({ length: 14 }, (_, i) => ({ x: (i / 14) * WW + rnd(-40, 40), y: rnd(36, 110), s: rnd(0.7, 1.4), sp: rnd(4, 9) }));
@@ -2262,6 +2333,7 @@ document.querySelectorAll('.gk[data-a]').forEach(b => b.addEventListener('click'
   if (a === 'view') viewPlant();
   if (a === 'up') openPanel('up');
   if (a === 'album') openPanel('album');
+  if (a === 'sound') { soundOn = !soundOn; b.textContent = 'Alarm sound: ' + (soundOn ? 'on' : 'off'); if (soundOn) beep(); }
   if (a === 'menu') { S.paused = !S.over; showMenu(S.over); }
 }));
 pan.addEventListener('click', e => { if (e.target === pan) closePanel(); });
