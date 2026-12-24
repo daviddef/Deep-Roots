@@ -183,6 +183,7 @@ function extendWorld() {
     const x = rnd(X0 + 30, WW - 30), y = rnd(y0, y1);
     if (!S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
   }
+  addSkel(SKEL_ORDER[Math.round((y0 - WH0) / 600) % SKEL_ORDER.length], rnd(X0 + 260, WW - 260), y0 + 300);
   // the rarest thing in the game: the Cosmic Seed, only very far down
   if (y0 >= 5000 && !S.cosmicOut) {
     S.cosmicMiss++;
@@ -359,7 +360,7 @@ function fresh(o) {
     phase: 0.3, light: 0.5, rain: { on: false, left: 0, next: 8, intensity: 1 }, wet: 0, spawnAcc: 0, drops: [],
     tank: 40, nut: o.mode === 'sandbox' ? 999 : 120, rootHp: 100, rootMax: 100, fruit: 0,
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
-    rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
+    rocks: [], caves: [], skels: [], card: null, fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: MID, y: SURF + 40 }, lastFree: { x: MID, y: SURF + 40 }, stuckT: 0, tipNote: 0,
     up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
@@ -369,6 +370,10 @@ function fresh(o) {
   s.cur = s.trail[s.trail.length - 1];
   S = s;
   genWorld(s);
+  addSkel('mutta', MID + 390, 615);
+  addSkel('tri', MID - 540, 820);
+  addSkel('plesio', MID + 330, 1200);
+  addSkel('stego', MID - 420, 1245);
   s.banner = { text: o.mode === 'sandbox' ? 'Sandbox: nothing can hurt your garden' : 'Spring: your root is slow. Buy Swift roots in Upgrades to dig faster', t: 4 };
   return s;
 }
@@ -766,6 +771,8 @@ function update(dt) {
   S.nut += 0.5 * lv('feeder') * dt;
   const weakNow = S.nut <= 0;
   for (const d of S.defs) d.weak = weakNow;
+
+  updateSkeletons(dt);
 
   // ----- root tip: move, collide with rocks and the river, dig -----
   const prevX = S.tip.x, prevY = S.tip.y;
@@ -1346,6 +1353,264 @@ function drawHillsRange(x0, x1, col, base, amp, f, ph) {
   for (let x = x0; x <= x1; x += 12) ctx.lineTo(x, SURF - base - Math.sin(x * f + ph) * amp - Math.sin(x * f * 2.3 + ph) * amp * 0.4);
   ctx.lineTo(x1, SURF + 6); ctx.closePath(); ctx.fill();
 }
+// ---------- buried giants: wind your root round all the glowing spots to dig one up ----------
+const SKEL = {
+  mutta:   { name: 'Muttaburrasaurus', fact: 'A plant-eater first found in Queensland.', skull: 'beak', len: 58,
+    spine: [[-180, 22], [-110, -6], [-40, -28], [40, -22], [92, -40], [130, -58]], head: [152, -60], ribs: [-25, 62],
+    legs: [[-32, -24, -4, 24, -34, 72], [62, -22, 78, 22, 68, 70]], pts: [[152, -60], [18, 14], [-36, -28], [-148, 10]] },
+  tri:     { name: 'Triceratops', fact: 'Three horns and a bony frill round its neck.', skull: 'tri', len: 62,
+    spine: [[-175, 40], [-105, 2], [-25, -30], [55, -24], [92, -16]], head: [128, -8], ribs: [-30, 56],
+    legs: [[-35, -28, -10, 22, -30, 70], [58, -22, 46, 22, 62, 70]], pts: [[132, -8], [15, 14], [-32, -30], [-146, 24]] },
+  stego:   { name: 'Stegosaurus', fact: 'Plates down its back and spikes on its tail.', skull: 'small', len: 55,
+    spine: [[-190, 28], [-125, 4], [-45, -42], [45, -24], [108, 18], [148, 30]], head: [168, 34], ribs: [-45, 50], plates: true,
+    legs: [[-48, -38, -26, 16, -46, 72], [62, -16, 74, 30, 66, 72]], pts: [[168, 34], [8, -4], [-48, -42], [-166, 17]] },
+  plesio:  { name: 'Plesiosaurus', fact: 'A sea reptile with four flippers. Not a dinosaur!', skull: 'small', len: 46,
+    spine: [[-155, 12], [-85, 0], [-15, -4], [48, -10], [92, -48], [134, -78], [172, -70]], head: [192, -66], ribs: [-50, 44],
+    flippers: [[-55, 6], [32, -2]], legs: [], pts: [[192, -66], [0, 26], [-62, 2], [-138, 10]] },
+  trex:    { name: 'Tyrannosaurus rex', fact: 'Some of its teeth were longer than your hand.', skull: 'rex', len: 62,
+    spine: [[-205, -14], [-115, -28], [-30, -42], [42, -50], [84, -80]], head: [118, -88], ribs: [-10, 56], arms: true,
+    legs: [[-30, -40, 12, 16, -22, 74], [-44, -40, -22, 22, -56, 74]], pts: [[138, -84], [24, -16], [-34, -42], [-172, -20]] },
+  mammoth: { name: 'Woolly mammoth', fact: 'An ice-age giant. Not a dinosaur!', skull: 'mammoth', len: 72,
+    spine: [[-132, 14], [-100, -34], [-32, -54], [40, -62], [80, -52]], head: [112, -40], ribs: [-55, 48],
+    legs: [[-92, -30, -84, 22, -96, 76], [-70, -38, -54, 22, -60, 76], [52, -55, 58, 14, 48, 76], [76, -48, 92, 14, 86, 76]],
+    pts: [[114, -42], [-6, -12], [-92, -32], [-130, 12]] }
+};
+const SKEL_ORDER = ['trex', 'mammoth', 'mutta', 'plesio', 'tri', 'stego'];
+let MUSEUM = [];
+try { MUSEUM = JSON.parse(localStorage.getItem('deeproots-museum') || '[]'); } catch (e) {}
+
+function addSkel(kind, x, y) {
+  S.skels.push({ kind, x, y, w: [0, 0, 0, 0], done: false, seen: false });
+  S.rocks = S.rocks.filter(r => Math.abs(r.x - x) > 215 + r.r || Math.abs(r.y - y) > 105 + r.r);
+}
+function updateSkeletons(dt) {
+  if (S.card && (S.card.t -= dt) <= 0) S.card = null;
+  for (const k of S.skels) {
+    if (Math.abs(S.tip.x - k.x) > 420 || Math.abs(S.tip.y - k.y) > 320) continue;
+    const D = SKEL[k.kind];
+    if (!k.seen && Math.hypot(S.tip.x - k.x, S.tip.y - k.y) < 300) { k.seen = true; announce('Bones! Wind your root round the glowing spots'); }
+    D.pts.forEach(([px, py], i) => {
+      if (!k.w[i] && Math.hypot(S.tip.x - k.x - px, S.tip.y - k.y - py) < 40) {
+        k.w[i] = 0.001; S.nut += 50; burst(k.x + px, k.y + py, '#ffe27a', 16);
+        note(k.x + px, k.y + py - 34, `Wrapped ${k.w.filter(Boolean).length} of 4`);
+      }
+      if (k.w[i] > 0 && k.w[i] < 1) k.w[i] = Math.min(1, k.w[i] + dt * 1.4);
+    });
+    if (!k.done && k.w.every(Boolean)) {
+      k.done = true; S.nut += 2000; S.card = { name: D.name, fact: D.fact, t: 8 };
+      for (let i = 0; i < 6; i++) burst(k.x + rnd(-160, 160), k.y + rnd(-70, 60), '#ffe27a', 14);
+      if (!MUSEUM.includes(D.name)) { MUSEUM.push(D.name); try { localStorage.setItem('deeproots-museum', JSON.stringify(MUSEUM)); } catch (e) {} }
+    }
+  }
+}
+function bone(x1, y1, x2, y2, w) {
+  ctx.lineCap = 'round';
+  for (const [col, extra] of [['#6e5a3c', 3], ['#ece2c6', 0]]) {
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w + extra;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(x, y, w * 0.75 + extra / 2, 0, 7); ctx.fill(); }
+  }
+}
+function boneShape(path) {
+  ctx.beginPath(); path(); ctx.closePath();
+  ctx.fillStyle = '#ece2c6'; ctx.fill(); ctx.strokeStyle = '#6e5a3c'; ctx.lineWidth = 2; ctx.stroke();
+}
+function spineAt(sp, u) {                       // smooth curve through the spine points
+  const n = sp.length - 1, i = Math.min(n - 1, Math.floor(u * n)), t = u * n - i;
+  const p = j => sp[clamp(j, 0, n)];
+  return [0, 1].map(c => 0.5 * (2 * p(i)[c] + (p(i + 1)[c] - p(i - 1)[c]) * t + (2 * p(i - 1)[c] - 5 * p(i)[c] + 4 * p(i + 1)[c] - p(i + 2)[c]) * t * t + (3 * p(i)[c] - p(i - 1)[c] - 3 * p(i + 1)[c] + p(i + 2)[c]) * t * t * t));
+}
+function drawSkull(kind, x, y) {
+  ctx.save(); ctx.translate(x, y);
+  const eye = (ex, ey, r) => { ctx.fillStyle = '#3a2a18'; ctx.beginPath(); ctx.arc(ex, ey, r, 0, 7); ctx.fill(); };
+  const teeth = (from, to, ty, h, dir) => { for (let tx = from; tx < to; tx += 8) boneShape(() => { ctx.moveTo(tx, ty); ctx.lineTo(tx + 3, ty + h * dir); ctx.lineTo(tx + 6, ty); }); };
+  if (kind === 'rex') {
+    boneShape(() => { ctx.moveTo(-32, -16); ctx.quadraticCurveTo(-8, -38, 22, -24); ctx.lineTo(60, -12); ctx.quadraticCurveTo(70, -2, 58, 4); ctx.lineTo(-8, 6); ctx.lineTo(-30, 8); });
+    boneShape(() => { ctx.moveTo(-26, 16); ctx.lineTo(54, 20); ctx.quadraticCurveTo(46, 34, 8, 34); ctx.quadraticCurveTo(-20, 34, -30, 22); });
+    teeth(2, 56, 5, 9, 1); teeth(6, 50, 19, 8, -1); eye(-6, -15, 7); eye(18, -10, 4);
+  } else if (kind === 'tri') {
+    boneShape(() => { ctx.moveTo(-6, 14); ctx.quadraticCurveTo(-62, -4, -40, -56); ctx.quadraticCurveTo(-10, -74, 8, -34); });
+    for (let i = 0; i < 4; i++) eye(-30 + i * 6, -22 - i * 8, 2.5);
+    boneShape(() => { ctx.moveTo(-10, -30); ctx.quadraticCurveTo(24, -26, 52, 8); ctx.lineTo(40, 20); ctx.lineTo(-4, 20); });
+    boneShape(() => { ctx.moveTo(0, -24); ctx.quadraticCurveTo(26, -56, 56, -62); ctx.quadraticCurveTo(36, -40, 16, -18); });
+    boneShape(() => { ctx.moveTo(-10, -30); ctx.quadraticCurveTo(10, -68, 36, -80); ctx.quadraticCurveTo(20, -48, 6, -28); });
+    boneShape(() => { ctx.moveTo(34, -8); ctx.lineTo(52, -24); ctx.lineTo(46, -2); });
+    eye(8, -8, 6);
+  } else if (kind === 'mammoth') {
+    for (const [off, w] of [[-10, 8], [6, 11]]) {
+      for (const [col, lw] of [['#6e5a3c', w + 3], ['#fff6da', w]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(14 + off, 14); ctx.bezierCurveTo(30 + off, 92, 100 + off, 92, 92 + off, 30); ctx.stroke();
+      }
+    }
+    boneShape(() => { ctx.moveTo(-30, 6); ctx.quadraticCurveTo(-34, -48, 4, -44); ctx.quadraticCurveTo(34, -38, 30, 6); ctx.lineTo(22, 34); ctx.lineTo(4, 22); ctx.lineTo(-14, 20); });
+    eye(6, -12, 7);
+  } else if (kind === 'beak') {
+    boneShape(() => { ctx.moveTo(-24, -6); ctx.quadraticCurveTo(-6, -26, 12, -20); ctx.quadraticCurveTo(26, -30, 34, -12); ctx.lineTo(46, 2); ctx.lineTo(36, 10); ctx.lineTo(-16, 10); });
+    boneShape(() => { ctx.moveTo(-14, 14); ctx.lineTo(40, 13); ctx.lineTo(24, 22); ctx.lineTo(-8, 22); });
+    eye(-4, -7, 6); eye(24, -10, 3);
+  } else {
+    boneShape(() => { ctx.moveTo(-18, -8); ctx.quadraticCurveTo(0, -18, 26, 0); ctx.quadraticCurveTo(20, 10, -14, 9); });
+    eye(-4, -4, 4);
+  }
+  ctx.restore();
+}
+function drawSkeleton(k) {
+  if (k.x + 260 < S.cam.x || k.x - 260 > S.cam.x + VW || k.y + 150 < S.cam.y || k.y - 150 > S.cam.y + VH) return;
+  const D = SKEL[k.kind];
+  ctx.save(); ctx.translate(k.x, k.y);
+  // a patch of brushed-away earth, golden once found
+  const g = ctx.createRadialGradient(0, 0, 20, 0, 0, 240);
+  g.addColorStop(0, k.done ? 'rgba(255,214,110,.5)' : 'rgba(30,18,8,.62)'); g.addColorStop(0.7, k.done ? 'rgba(255,214,110,.18)' : 'rgba(30,18,8,.45)'); g.addColorStop(1, 'rgba(30,18,8,0)');
+  ctx.fillStyle = g; ctx.save(); ctx.scale(1, 0.55); ctx.beginPath(); ctx.arc(0, 0, 240, 0, 7); ctx.fill(); ctx.restore();
+  const sp = D.spine;
+  const yAtX = x => { let best = [0, 0], bd = Infinity; for (let u = 0; u <= 1.001; u += 0.03) { const q = spineAt(sp, u); if (Math.abs(q[0] - x) < bd) { bd = Math.abs(q[0] - x); best = q; } } return best[1]; };
+  for (const [ax, ay, bx, by, cx, cy] of D.legs.slice(1)) { ctx.globalAlpha = 0.7; bone(ax, ay, bx, by, 8); bone(bx, by, cx, cy, 6); bone(cx, cy, cx + 16, cy + 3, 4); ctx.globalAlpha = 1; }
+  if (D.plates) for (let i = 0; i < 8; i++) {
+    const x = -105 + i * 27, y = yAtX(x) - 6, h = 34 - Math.abs(i - 3.5) * 5;
+    boneShape(() => { ctx.moveTo(x - 12, y); ctx.lineTo(x - 2, y - h); ctx.lineTo(x + 12, y); });
+  }
+  if (D.plates) for (const [x, dy] of [[-178, -30], [-160, -32], [-182, 22], [-164, 20]]) bone(x + 16, yAtX(x + 16), x, yAtX(x) + dy, 3);
+  for (let x = D.ribs[0]; x <= D.ribs[1]; x += 13) {
+    const y = yAtX(x) + 5, len = D.len * (1 - 0.35 * Math.abs((x - (D.ribs[0] + D.ribs[1]) / 2) / (D.ribs[1] - D.ribs[0])));
+    for (const [col, lw] of [['#6e5a3c', 7], ['#ece2c6', 4]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 20, y + len * 0.55, x - 3, y + len); ctx.stroke(); }
+  }
+  for (const [fx, fy] of D.flippers || []) {                  // paddles: an arm bone and rows of finger bones
+    bone(fx, fy + 14, fx - 8, fy + 34, 8);
+    for (let f = -1; f <= 2; f++) {
+      let x = fx - 8 + f * 5, y = fy + 40;
+      for (let n = 0; n < 4 - (f === 2 ? 1 : 0); n++) { const nx = x - 6 + f * 3 - n, ny = y + 11 - n; bone(x, y, x + (nx - x) * 0.6, y + (ny - y) * 0.6, 4 - n * 0.6); x = nx; y = ny; }
+    }
+  }
+  // vertebrae, small at the tail and big over the hips
+  for (let u = 0; u <= 1.001; u += 0.028) {
+    const [x, y] = spineAt(sp, u), r = 2.5 + 6 * Math.min(1, u * 1.8);
+    ctx.fillStyle = '#ece2c6'; ctx.strokeStyle = '#6e5a3c'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  for (const [ax, ay, bx, by, cx, cy] of D.legs.slice(0, 1)) { bone(ax, ay, bx, by, 11); bone(bx, by, cx, cy, 8); bone(cx, cy, cx + 20, cy + 4, 5); ctx.fillStyle = '#ece2c6'; ctx.beginPath(); ctx.ellipse(ax, ay + 4, 18, 13, -0.4, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (D.arms) { bone(52, -38, 66, -12, 5); bone(66, -12, 84, -16, 4); }
+  drawSkull(D.skull, D.head[0], D.head[1]);
+  ctx.restore();
+}
+// glowing spots still to reach, and the roots coiled round the ones you have (drawn over the tunnels)
+function drawWraps() {
+  for (const k of S.skels) {
+    if (Math.abs(k.x - S.cam.x - VW / 2) > VW / 2 + 260 || Math.abs(k.y - S.cam.y - VH / 2) > VH / 2 + 150) continue;
+    SKEL[k.kind].pts.forEach(([px, py], i) => {
+      const x = k.x + px, y = k.y + py, w = k.w[i];
+      if (!w) {
+        const r = 20 + Math.sin(S.t * 4 + i) * 4;
+        ctx.strokeStyle = 'rgba(255,226,122,.9)'; ctx.lineWidth = 3; ctx.setLineDash([6, 6]);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        return;
+      }
+      ctx.lineCap = 'round';
+      for (const [col, lw] of [['#4a2c12', 8], ['#f0c38a', 4.5]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw;
+        ctx.beginPath();
+        const turns = 3.2 * w;
+        for (let a = 0; a <= turns * Math.PI * 2; a += 0.2) {
+          const along = a / (3.2 * Math.PI * 2) * 44 - 22;
+          ctx.lineTo(x + along + Math.cos(a) * 7, y + Math.sin(a) * 19);
+        }
+        ctx.stroke();
+      }
+      if (w >= 1) drawLeafShape(x + 24, y - 6, -0.9 + Math.sin(S.t * 2 + i) * 0.1, 18, 100, 0.8);
+    });
+  }
+}
+function drawFindCard() {
+  if (!S.card) return;
+  const w = 520, x = VW / 2 - w / 2, y = 150;
+  rr(x, y, w, 118, 18); ctx.fillStyle = 'rgba(46,32,14,.94)'; ctx.fill(); ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd36b'; ctx.font = '700 15px system-ui, sans-serif'; ctx.fillText('YOU DUG IT UP!  +2,000 nutrients', VW / 2, y + 28);
+  ctx.fillStyle = '#fff6df'; ctx.font = '800 30px system-ui, sans-serif'; ctx.fillText(S.card.name, VW / 2, y + 66);
+  ctx.font = '600 17px system-ui, sans-serif'; ctx.fillText(S.card.fact, VW / 2, y + 96);
+  ctx.textAlign = 'left';
+}
+
+// ---------- little things buried in the soil, just to look at ----------
+const DECOR = {
+  Topsoil: ['worm', 'burrow', 'coin', 'worm', 'pot'], Clay: ['pot', 'coin', 'bone', 'snail', 'burrow'],
+  Stone: ['ammonite', 'trilobite', 'fern', 'bone', 'snail'], Deep: ['gems', 'ammonite', 'gems', 'trilobite'],
+  'Crystal caverns': ['gems'], 'Fossil beds': ['ammonite', 'trilobite', 'bone', 'fern'], 'Amber seam': ['amber'],
+  'Magma glow': ['lava', 'lava', 'gems'], Starstone: ['star', 'star', 'gems']
+};
+function drawDecor() {
+  const CW = 230, CH = 165;
+  for (let i = Math.floor((S.cam.x - 80) / CW); i <= (S.cam.x + VW + 80) / CW; i++) {
+    for (let j = Math.floor((S.cam.y - 80) / CH); j <= (S.cam.y + VH + 80) / CH; j++) {
+      const h = (Math.imul(i * 374761393 + j * 668265263, 1274126177) >>> 8) % 100000;
+      if (h % 100 > 68) continue;
+      const x = i * CW + 30 + h % (CW - 60), y = j * CH + 25 + (h >> 3) % (CH - 50);
+      if (y < SURF + 55 || Math.abs(y - WT) < 30 || y > WH) continue;
+      if (S.skels.some(k => Math.abs(k.x - x) < 250 && Math.abs(k.y - y) < 130)) continue;
+      const set = DECOR[layerAt(y).name] || DECOR.Deep, kind = set[(h >> 5) % set.length];
+      ctx.save(); ctx.translate(x, y); ctx.rotate(((h % 13) - 6) * 0.07); ctx.scale(1.15, 1.15); ctx.globalAlpha = 0.8;
+      drawThing(kind, h);
+      ctx.restore();
+    }
+  }
+}
+function drawThing(kind, h) {
+  const line = (col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; };
+  const oval = (x, y, rx, ry, col, a = 0) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, a, 0, 7); ctx.fill(); };
+  if (kind === 'ammonite') {
+    oval(0, 0, 26, 24, '#b9a688'); line('#5f4c34', 2.5); ctx.beginPath();
+    for (let a = 0; a < 16; a += 0.2) ctx.lineTo(Math.cos(a) * (23 - a * 1.35), Math.sin(a) * (21 - a * 1.25));
+    ctx.stroke(); line('#7d684a', 1.5);
+    for (let a = 0; a < 6.2; a += 0.45) { ctx.beginPath(); ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 14); ctx.lineTo(Math.cos(a + 0.2) * 24, Math.sin(a + 0.2) * 22); ctx.stroke(); }
+  } else if (kind === 'trilobite') {
+    oval(0, 0, 18, 27, '#a8977c'); oval(0, -17, 17, 11, '#c2b193'); oval(-7, -18, 3, 3, '#4a3a26'); oval(7, -18, 3, 3, '#4a3a26');
+    line('#5f4c34', 2); for (let y = -5; y < 22; y += 5) { ctx.beginPath(); ctx.moveTo(-16, y - 2); ctx.quadraticCurveTo(0, y + 4, 16, y - 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(-5, -6); ctx.lineTo(-3, 22); ctx.moveTo(5, -6); ctx.lineTo(3, 22); ctx.stroke();
+  } else if (kind === 'fern') {
+    line('#c4b596', 2.5); ctx.beginPath(); ctx.moveTo(0, 30); ctx.quadraticCurveTo(-6, 0, 6, -32); ctx.stroke();
+    for (let y = 22; y > -28; y -= 8) { const w = 8 + (y + 30) * 0.28; oval(-w * 0.6 - 2, y - 4, w * 0.6, 3, '#c4b596', 0.5); oval(w * 0.6, y - 4, w * 0.6, 3, '#c4b596', -0.5); }
+  } else if (kind === 'bone') {
+    bone(-24, 0, 24, 0, 6); bone(-24, -5, -24, 5, 4); bone(24, -5, 24, 5, 4);
+  } else if (kind === 'snail') {
+    oval(0, 0, 16, 15, '#c9a67a'); line('#6e4f30', 2); ctx.beginPath(); for (let a = 0; a < 12; a += 0.25) ctx.lineTo(Math.cos(a) * (14 - a * 1.1), Math.sin(a) * (13 - a)); ctx.stroke();
+  } else if (kind === 'coin') {
+    for (const [x, y] of [[0, 0], [15, 8], [-6, 12]]) { oval(x, y, 9, 8, '#8a6a20'); oval(x, y - 2, 9, 7, '#e8bd4a'); oval(x, y - 2, 4, 3, '#fbe08a'); }
+  } else if (kind === 'pot') {
+    ctx.fillStyle = '#b5623a'; ctx.beginPath(); ctx.moveTo(-9, -22); ctx.lineTo(9, -22); ctx.lineTo(7, -16); ctx.bezierCurveTo(30, -4, 20, 24, 0, 24); ctx.bezierCurveTo(-20, 24, -30, -4, -7, -16); ctx.closePath(); ctx.fill();
+    line('#f0c9a0', 2.5); ctx.beginPath(); for (let x = -18; x <= 18; x += 6) ctx.lineTo(x, (x / 6) % 2 ? -2 : 6); ctx.stroke();
+  } else if (kind === 'worm') {
+    line('rgba(30,18,10,.6)', 11); ctx.beginPath(); for (let x = -34; x <= 26; x += 5) ctx.lineTo(x, Math.sin(x * 0.13) * 9); ctx.stroke();
+    line('#e08a86', 7); ctx.beginPath(); for (let x = -6; x <= 26; x += 4) ctx.lineTo(x, Math.sin((x + Math.sin(S.t * 3 + h) * 4) * 0.13) * 9); ctx.stroke();
+    oval(26, Math.sin(26 * 0.13) * 9 - 1, 1.6, 1.6, '#3a1a1a');
+  } else if (kind === 'burrow') {          // somebody asleep down here
+    oval(0, 0, 40, 27, 'rgba(24,14,8,.85)');
+    const b = 1 + Math.sin(S.t * 2 + h) * 0.04;
+    oval(2, 8, 22 * b, 14 * b, '#b08a68'); oval(-16, 6, 11, 10, '#c29c78'); oval(-19, -5, 3.5, 10, '#c29c78', -0.5); oval(-11, -5, 3.5, 10, '#b08a68', 0.2); oval(22, 6, 6, 6, '#efe2d0');
+    line('#3a2416', 1.6); ctx.beginPath(); ctx.arc(-20, 6, 3, 0.2, 2.9); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '800 11px system-ui, sans-serif'; ctx.fillText('z', -34, -14 - Math.sin(S.t * 2) * 3); ctx.fillText('z', -26, -24 - Math.sin(S.t * 2 + 1) * 3);
+  } else if (kind === 'gems') {
+    const col = [['#7fe8ff', '#2a8fb8'], ['#d9a6ff', '#7a3fb8'], ['#8dffb0', '#2a9a5a'], ['#ff9ab5', '#b8365a']][h % 4];
+    for (const [x, a, len] of [[-12, -0.5, 24], [0, 0, 34], [13, 0.55, 22]]) {
+      ctx.save(); ctx.translate(x, 12); ctx.rotate(a);
+      ctx.fillStyle = col[0]; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-6, -len + 8); ctx.lineTo(0, -len); ctx.lineTo(6, -len + 8); ctx.lineTo(6, 0); ctx.fill();
+      ctx.fillStyle = col[1]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.lineTo(6, -len + 8); ctx.lineTo(6, 0); ctx.fill(); ctx.restore();
+    }
+    oval(0, -22 + Math.sin(S.t * 3 + h) * 4, 2, 2, '#fff');
+  } else if (kind === 'amber') {
+    oval(0, 0, 25, 20, 'rgba(255,170,40,.85)'); oval(-8, -8, 9, 5, 'rgba(255,240,180,.7)', -0.5);
+    oval(3, 2, 7, 5, '#4a2a10'); line('#4a2a10', 1.5); for (const s of [-1, 1]) for (const x of [-2, 3, 8]) { ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x + 2, 2 + s * 10); ctx.stroke(); }
+  } else if (kind === 'lava') {
+    const glow = 0.65 + 0.35 * Math.sin(S.t * 2 + h);
+    line(`rgba(255,90,20,${glow})`, 7); ctx.beginPath(); ctx.moveTo(-46, 6); ctx.lineTo(-18, -8); ctx.lineTo(2, 10); ctx.lineTo(24, -4); ctx.lineTo(48, 8); ctx.stroke();
+    line(`rgba(255,220,90,${glow})`, 2.5); ctx.stroke();
+  } else if (kind === 'star') {
+    const r = 9 + Math.sin(S.t * 3 + h) * 2;
+    oval(0, 0, r * 2, r * 2, 'rgba(160,190,255,.16)'); ctx.fillStyle = '#e8efff'; ctx.beginPath();
+    for (let i = 0; i < 10; i++) ctx.lineTo(Math.cos(i * Math.PI / 5) * (i % 2 ? r * 0.4 : r), Math.sin(i * Math.PI / 5) * (i % 2 ? r * 0.4 : r));
+    ctx.fill();
+  }
+}
+
 function drawGround(L) {
   const x0 = S.cam.x - 40, x1 = S.cam.x + viewW + 40, w = x1 - x0;
   drawHillsRange(x0, x1, css(mixc([38, 58, 78], [110, 170, 130], L)), 70, 22, 0.012, 1.3);
@@ -1413,13 +1678,26 @@ function drawWaterTable() {
   ctx.beginPath(); ctx.moveTo(x0, surf(x0));
   for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
   ctx.lineTo(x1, S.cam.y + VH + 40); ctx.lineTo(x0, S.cam.y + VH + 40); ctx.closePath();
-  ctx.fillStyle = 'rgba(45,130,200,.28)'; ctx.fill();
+  const wg = ctx.createLinearGradient(0, WT, 0, WT + 260);
+  wg.addColorStop(0, 'rgba(60,170,240,.5)'); wg.addColorStop(1, 'rgba(35,110,190,.24)');
+  ctx.fillStyle = wg; ctx.fill();
+  ctx.strokeStyle = 'rgba(200,238,255,.7)'; ctx.lineWidth = 1.5;
+  for (let i = Math.floor(x0 / 70); i * 70 < x1; i++) {      // bubbles drifting up
+    const up = (S.t * (18 + (i & 7) * 4) + i * 53) % 230;
+    ctx.beginPath(); ctx.arc(i * 70 + Math.sin(S.t + i) * 8, WT + 240 - up, 2 + (i & 3), 0, 7); ctx.stroke();
+  }
   ctx.beginPath(); ctx.moveTo(x0, surf(x0));
   for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
-  ctx.strokeStyle = 'rgba(150,215,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,.8)';
-  ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(wet() ? 'Water table reached: your plants are drinking more' : 'Water table: soaked soil below. Reach it for more water', S.cam.x + 290, WT - 10);
+  ctx.strokeStyle = 'rgba(175,228,255,.95)'; ctx.lineWidth = 4; ctx.stroke();
+}
+function drawWaterLabel() {
+  if (S.cam.y + VH < WT || S.cam.y > WT) return;
+  const text = wet() ? 'WATER TABLE reached: your plants are drinking more' : 'WATER TABLE: soaked soil below. Reach it for more water';
+  ctx.font = '700 14px system-ui, sans-serif';
+  const x = S.cam.x + 290;
+  rr(x - 10, WT - 32, ctx.measureText(text).width + 20, 24, 12); ctx.fillStyle = 'rgba(10,50,90,.85)'; ctx.fill();
+  ctx.fillStyle = '#e4f5ff'; ctx.fillText(text, x, WT - 15);
+
 }
 function drawCaves() {
   for (const c of S.caves) {
@@ -2196,6 +2474,8 @@ function drawHUD() {
   const sx = mw / (WW - X0), sy = mh / WH, ox = mx - X0 * sx;
   ctx.fillStyle = '#4a2e19'; ctx.fillRect(mx, my + SURF * sy, mw, mh - SURF * sy);
   ctx.fillStyle = '#9fd47a'; ctx.fillRect(mx, my + SURF * sy - 1, mw, 2);
+  ctx.fillStyle = 'rgba(120,205,255,.9)'; ctx.fillRect(mx, my + WT * sy, mw, 2);
+  for (const k of S.skels) if (k.seen) { ctx.fillStyle = k.done ? '#ffd36b' : '#ece2c6'; ctx.fillRect(ox + k.x * sx - 4, my + k.y * sy - 2, 8, 4); }
   ctx.fillStyle = '#e8b980';
   for (let i = 0; i < S.trail.length; i += 2) ctx.fillRect(ox + S.trail[i].x * sx - 1, my + S.trail[i].y * sy - 1, 2, 2);
   ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui, sans-serif'; ctx.fillText('MAP (tap)', mx + 4, my + 11);
@@ -2263,13 +2543,17 @@ function render() {
   }
   drawGround(L);
   drawUnderground(L);
+  drawDecor();
   drawWaterTable();
   drawCaves();
+  for (const k of S.skels) drawSkeleton(k);
   for (const r of S.rocks) if (r.x > S.cam.x - 60 && r.x < S.cam.x + VW + 60 && r.y > S.cam.y - 60 && r.y < S.cam.y + VH + 60) drawRock(r);
+  drawWaterLabel();
   for (const p of S.pods) if (p.x > S.cam.x - 30 && p.x < S.cam.x + VW + 30 && p.y > S.cam.y - 30 && p.y < S.cam.y + VH + 30) drawPod(p);
   for (const t of S.treasures) drawTreasure(t);
   drawSevered();
   drawTunnels();
+  drawWraps();
   for (const g of S.grubs) drawGrub(g);
   for (const m of S.moles) drawMole(m);
   for (const m of S.termites) drawTermite(m);
@@ -2289,6 +2573,7 @@ function render() {
   if (nightA > 0.01 && S.rain.on) { ctx.fillStyle = `rgba(6,10,36,${nightA})`; ctx.fillRect(0, 0, VW, VH); }
   if (S.cam.y > SURF) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, VW, VH); }
   if (stripOn()) drawStrip(L);
+  drawFindCard();
   drawHUD();
   drawAlarm(stripOn() ? STRIP_H + 3 : 0);
 }
@@ -2731,6 +3016,8 @@ function openPanel(kind) {
       const got = SAVE.album.includes(s);
       h += `<span class="stick ${got ? 'got' : ''}"><i>${got ? '★' : '?'}</i>${got ? s : 'Unknown'}</span>`;
     }
+    h += `</div><h2 style="margin-top:18px">Dinosaur museum</h2><p>${MUSEUM.length} of ${SKEL_ORDER.length} skeletons dug up. Wind your root round all four glowing spots.</p><div>`;
+    for (const k of SKEL_ORDER) { const got = MUSEUM.includes(SKEL[k].name); h += `<span class="stick ${got ? 'got' : ''}"><i>${got ? '★' : '?'}</i>${got ? SKEL[k].name : 'Still buried'}</span>`; }
     h += `</div><button class="btn ghost" data-close>Close</button>`;
     panc.innerHTML = h;
   }
