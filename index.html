@@ -65,6 +65,8 @@
     font: inherit; font-size: 14px; color: #f3efe2; background: rgba(255,255,255,.07); border: 1px solid #4f6443;
     border-radius: 12px; padding: 10px 14px; cursor: pointer;
   }
+  #types .chip small { display: none; }
+  #types .chip.on small { display: block; }
   .chip.on { background: #ffe08a; color: #1d2a1b; border-color: #ffe08a; font-weight: 700; }
   .chip[disabled] { opacity: .4; cursor: default; }
   .chip small { display: block; opacity: .7; font-size: 11px; margin-top: 2px; }
@@ -94,11 +96,8 @@
     <button class="gk" data-k="frog"><i class="dot f"></i>Frog<b>40</b></button>
     <button class="gk" data-k="ant"><i class="dot a"></i>Ant<b>35</b></button>
     <button class="gk" data-k="bird"><i class="dot b"></i>Bird<b>45</b></button>
-    <button class="gk" data-k="plant:sprout" data-type="sprout"><i class="dot p"></i>Sprout<b>150</b></button>
-    <button class="gk" data-k="plant:sunflower" data-type="sunflower"><i class="dot p"></i>Sunflower<b>150</b></button>
-    <button class="gk" data-k="plant:mint" data-type="mint"><i class="dot p"></i>Mint<b>150</b></button>
-    <button class="gk" data-k="plant:bean" data-type="bean"><i class="dot p"></i>Bean<b>150</b></button>
-    <button class="gk" data-k="plant:trap" data-type="trap"><i class="dot p"></i>Trap<b>150</b></button>
+    <button class="gk act" data-a="plant"><i class="dot p"></i><span id="plantLabel">Plant</span><b>150</b></button>
+    <button class="gk act" data-a="next">Next plant ›</button>
     <button class="gk" data-k="water"><i class="dot w"></i>Water</button>
     <button class="gk" data-k="feed"><i class="dot fr"></i>Feed</button>
     <button class="gk act" data-a="possess">Possess</button>
@@ -233,13 +232,27 @@ const upCost = k => Math.round(UPG[k].c * Math.pow(1.8, lv(k)) / 5) * 5;
 const STICKERS = ['Trilobite', 'Ammonite', 'Snail shell', 'Ancient seed', 'Beetle in amber', 'Mole bone', 'Fern print', 'Worm cast', 'Dino tooth', 'Crystal geode'];
 const COST = { ladybug: 30, frog: 40, ant: 35, bird: 45, plant: 150 };
 const RANGE = { ladybug: 44, frog: 56, ant: 24, bird: 42 };
+// cat groups the planting list. sugar = growth, fruit = fruiting speed (0 = none), thirst = water use,
+// armor = stem damage taken, leaf = [hue, length, width], repel = pests often avoid it, winter = grows in winter
 const TYPES = {
-  sprout:    { name: 'Sprout',    sugar: 1.0, fruit: 1.0, unlock: true,  note: 'Balanced' },
-  sunflower: { name: 'Sunflower', sugar: 1.4, fruit: 1.3, unlock: true,  note: 'More sugar' },
-  mint:      { name: 'Mint',      sugar: 1.0, fruit: 1.0, unlock: false, note: 'Aphids dislike it' },
-  bean:      { name: 'Bean',      sugar: 1.0, fruit: 1.0, unlock: false, note: 'Makes extra nutrients' },
-  trap:      { name: 'Trap',      sugar: 0.9, fruit: 0.7, unlock: false, note: 'Snaps caterpillars' }
+  sprout:     { name: 'Sprout',     cat: 'Annuals',          sugar: 1.0, fruit: 1.0, thirst: 1.0, armor: 1.0, leaf: [98, 1, 1],      head: 'blossom', petal: '#ff8fb1', fc: '#e8702a', note: 'Balanced' },
+  sunflower:  { name: 'Sunflower',  cat: 'Annuals',          sugar: 1.4, fruit: 1.3, thirst: 1.3, armor: 1.0, leaf: [88, 1.1, 1.2],  head: 'sun',     fc: '#5a4326', note: 'Fast growth, thirsty' },
+  tomato:     { name: 'Tomato',     cat: 'Annuals',          sugar: 1.1, fruit: 1.8, thirst: 1.4, armor: 1.2, leaf: [105, 0.9, 1.1], head: 'blossom', petal: '#ffe14d', fc: '#e5392b', note: 'Lots of fruit, thirsty, soft stem' },
+  pumpkin:    { name: 'Pumpkin',    cat: 'Annuals',          sugar: 1.2, fruit: 1.0, thirst: 1.3, armor: 1.0, leaf: [110, 1.15, 1.6],head: 'blossom', petal: '#ffb62e', fc: '#f08a1d', big: 1.9, note: 'Big leaves, big fruit' },
+  bean:       { name: 'Bean',       cat: 'Annuals',          sugar: 1.0, fruit: 1.0, thirst: 1.0, armor: 1.0, leaf: [105, 0.9, 1.2], head: 'bean',    fc: '#7ab04a', locked: true, note: 'Makes extra nutrients' },
+  apple:      { name: 'Apple',      cat: 'Deciduous trees',  sugar: 0.9, fruit: 1.6, thirst: 1.0, armor: 0.6, leaf: [100, 0.9, 1.2], head: 'blossom', petal: '#fff0f4', fc: '#d8323c', tree: true, drop: true, note: 'Fruit tree. Rests in winter' },
+  maple:      { name: 'Maple',      cat: 'Deciduous trees',  sugar: 1.5, fruit: 0,   thirst: 1.1, armor: 0.6, leaf: [92, 1, 1.5],    head: 'none',    tree: true, drop: true, note: 'Grows very fast, turns red' },
+  lemon:      { name: 'Lemon',      cat: 'Evergreens',       sugar: 0.9, fruit: 1.3, thirst: 0.9, armor: 0.6, leaf: [128, 0.95, 1],  head: 'blossom', petal: '#ffffff', fc: '#ffe135', tree: true, winter: true, note: 'Fruits and grows all year' },
+  gum:        { name: 'Gum tree',   cat: 'Evergreens',       sugar: 1.0, fruit: 0,   thirst: 0.6, armor: 0.5, leaf: [150, 1.15, 0.5],head: 'puff',    tree: true, winter: true, note: 'Tough, handles dry spells' },
+  blueberry:  { name: 'Blueberry',  cat: 'Shrubs',           sugar: 0.9, fruit: 1.7, thirst: 1.1, armor: 0.6, leaf: [115, 0.75, 1.1],head: 'none',    fc: '#4a62c8', bush: true, drop: true, note: 'Bushy and fruitful' },
+  rose:       { name: 'Rose',       cat: 'Shrubs',           sugar: 1.0, fruit: 0.6, thirst: 1.0, armor: 0.4, leaf: [112, 0.8, 1.1], head: 'rose',    fc: '#c8402a', bush: true, note: 'Thorns: very hard to damage' },
+  basil:      { name: 'Basil',      cat: 'Herbs',            sugar: 1.2, fruit: 0,   thirst: 1.2, armor: 1.0, leaf: [108, 0.8, 1.35],head: 'spike',   petal: '#ffffff', bush: true, repel: true, note: 'Quick, pests often avoid it' },
+  rosemary:   { name: 'Rosemary',   cat: 'Herbs',            sugar: 0.8, fruit: 0,   thirst: 0.4, armor: 0.7, leaf: [155, 0.8, 0.35],head: 'spike',   petal: '#8fa8ff', bush: true, repel: true, winter: true, note: 'Needs little water, evergreen' },
+  mint:       { name: 'Mint',       cat: 'Herbs',            sugar: 1.0, fruit: 0,   thirst: 1.1, armor: 0.9, leaf: [135, 0.85, 1.25],head: 'mint',   bush: true, repel: true, locked: true, note: 'Pests often avoid it' },
+  trap:       { name: 'Venus trap', cat: 'Special finds',    sugar: 0.9, fruit: 0.7, thirst: 1.0, armor: 1.0, leaf: [80, 1, 1],      head: 'trap',    fc: '#e8702a', locked: true, note: 'Snaps caterpillars' }
 };
+const CATS = ['Annuals', 'Deciduous trees', 'Evergreens', 'Shrubs', 'Herbs', 'Special finds'];
+const openTypes = () => Object.keys(TYPES).filter(k => !TYPES[k].locked);
 const SEED_ORDER = ['mint', 'bean', 'trap'];
 
 // ---------- canvas and helpers ----------
@@ -348,7 +361,7 @@ function fresh(o) {
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
     rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: MID, y: SURF + 40 }, lastFree: { x: MID, y: SURF + 40 }, stuckT: 0, tipNote: 0,
-    up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
+    up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
     cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
@@ -479,7 +492,7 @@ function spawnAphid() {
   const live = livePlants();
   if (!live.length) return;
   let p = live[Math.floor(rand01() * live.length)];
-  if (p.type === 'mint' && rand01() < 0.6 && live.length > 1) p = live[Math.floor(rand01() * live.length)];
+  if (TYPES[p.type].repel && rand01() < 0.6) { if (live.length < 2) return; p = live[Math.floor(rand01() * live.length)]; }
   S.aphids.push({ plant: p, leaf: Math.floor(rand01() * Math.max(1, p.leaves)), u: rnd(0.2, 0.85), dir: rand01() < 0.5 ? 1 : -1, hp: 8, x: p.x, y: SURF - 10, ph: rand01() * 6, kind: 'aphid', dead: false });
 }
 function spawnGrub() {
@@ -694,7 +707,7 @@ function update(dt) {
   const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * (wet() ? 2 + lv('water') : 1) * dt;
   for (const p of S.plants) {
     if (p.dead) continue;
-    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss * (1 - 0.12 * lv('wax'));
+    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss * (1 - 0.12 * lv('wax')) * TYPES[p.type].thirst * (TYPES[p.type].drop && S.seasonIdx === 3 ? 0.3 : 1);
     p.hyd = clamp(p.hyd - loss + drink + (R.on ? 12 * dt : 0), 0, 100);
   }
   const live = livePlants().sort((a, b) => a.x - b.x);
@@ -718,13 +731,14 @@ function update(dt) {
   if (beans && S.mode !== 'sandbox') S.nut += 0.25 * beans * dt;
 
   // ----- growth, fruit and repairs for each plant -----
+  const growIn = p => TYPES[p.type].winter && S.mode !== 'sandbox' ? Math.max(SM.grow, 0.6) : SM.grow;
   for (const p of S.plants) {
     if (p.dead) continue;
     const sunF = 0.15 + 0.85 * L;
     const hydF = 0.25 + 0.75 * clamp(p.hyd / 50, 0, 1);
-    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * SM.grow * (1 + 0.2 * lv('sun'));
+    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * growIn(p) * (1 + 0.2 * lv('sun'));
     p.sugar = Math.min(120, p.sugar + rate * dt);
-    if (p.sugar >= 22 && p.stemH < 200 && p.hyd >= 30 && SM.grow > 0) {
+    if (p.sugar >= 22 && p.stemH < 200 && p.hyd >= 30 && growIn(p) > 0) {
       p.stemH = Math.min(200, p.stemH + 6); p.sugar -= 22;
       p.leaves = Math.min(14, p.leaves + 1); ensureLeafHp(p);
       burst(p.x, SURF - p.stemH, '#b8f58a', 8);
@@ -732,7 +746,7 @@ function update(dt) {
     if (p.hyd < 6) p.stemHp -= 1.2 * dt;
     if (lv('sap')) p.stemHp = Math.min(100, p.stemHp + 0.4 * lv('sap') * dt);
     if (p.sugar > 25 && p.stemHp < 100) { p.stemHp = Math.min(100, p.stemHp + 0.6 * dt); p.sugar -= 0.5 * dt; }
-    if (p.stemH >= 110 && SM.grow > 0) {
+    if (p.stemH >= 110 && growIn(p) > 0 && TYPES[p.type].fruit) {
       p.fruitT += dt * TYPES[p.type].fruit * SM.fruit * (p.stemH / 200) * (1 + 0.25 * lv('orchard'));
       if (lv('picker') && p.fruitCount) { S.fruit += p.fruitCount; p.fruitCount = 0; }
       if (p.fruitT >= 40 && p.fruitCount < 3) { p.fruitT = 0; p.fruitCount++; note(p.x, SURF - p.stemH - 30, 'Fruit ready!'); }
@@ -741,7 +755,7 @@ function update(dt) {
     if (p.regenT <= 0) {
       p.regenT = 20;
       const cap = Math.min(14, 4 + Math.floor(p.stemH / 20));
-      if (p.leaves < cap && p.hyd >= 30 && SM.grow > 0) { p.leaves++; ensureLeafHp(p); }
+      if (p.leaves < cap && p.hyd >= 30 && growIn(p) > 0) { p.leaves++; ensureLeafHp(p); }
     }
     if (p.stemHp <= 0) { p.dead = true; burst(p.x, SURF - 10, '#8a6a3a', 20); note(p.x, SURF - 60, 'A plant wilted away'); }
   }
@@ -861,7 +875,7 @@ function update(dt) {
     const ddx = tp.x - c.x;
     if (Math.abs(ddx) < (c.boss ? 90 : 70)) {
       c.chewing = tp;
-      tp.stemHp -= (c.boss ? 6 : 1.8) * dt;
+      tp.stemHp -= (c.boss ? 6 : 1.8) * TYPES[tp.type].armor * dt;
     } else {
       c.dir = ddx > 0 ? 1 : -1;
       c.x += c.dir * c.sp * dt;
@@ -1013,7 +1027,7 @@ function findTreasure(t) {
   else if (t.kind === 'crystal') { const v = Math.round(40 * (1 + 0.25 * lv('rich'))); S.nut += v; burst(t.x, t.y, '#9ef5ff', 18); note(t.x, t.y - 10, `+${v} crystal`); }
   else if (t.kind === 'seed') {
     const next = SEED_ORDER.find(k => !S.unlocked[k]);
-    if (next) { S.unlocked[next] = true; TYPES[next].unlock = true; note(t.x, t.y - 10, TYPES[next].name + ' seed found!'); }
+    if (next) { S.unlocked[next] = true; note(t.x, t.y - 10, TYPES[next].name + ' seed found!'); }
     burst(t.x, t.y, '#b8f58a', 18);
   } else { addSticker(); burst(t.x, t.y, '#ffe9b0', 18); }
 }
@@ -1208,7 +1222,7 @@ function updateHawk(dt) {
     const dx = top.tx - h.x, dy = top.ty - h.y, d = Math.hypot(dx, dy);
     const st = 300 * dt;
     if (d < st + 8) {
-      tp.stemHp -= 25; burst(top.tx, top.ty, '#e6c9a8', 16); note(tp.x, top.ty - 20, 'Hawk strike!');
+      tp.stemHp -= 25 * TYPES[tp.type].armor; burst(top.tx, top.ty, '#e6c9a8', 16); note(tp.x, top.ty - 20, 'Hawk strike!');
       h.state = 'back'; h.t = 0;
     } else { h.x += dx / d * st; h.y += dy / d * st; }
   } else if (h.state === 'back') {
@@ -1221,7 +1235,7 @@ function updateHawk(dt) {
 function rockAt(x, y) { return S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 5.9); }
 
 function endGame(won, text) {
-  S.over = true;
+  S.over = true; S.won = won;
   oh.textContent = won ? 'Full bloom' : 'The garden fell';
   op.innerHTML = text + `<br><br>${S.kills} pests stopped · ${Math.floor(S.t)} s played · ${S.bossKills} bosses beaten · ${SAVE.album.length}/${STICKERS.length} stickers`;
   showMenu(true);
@@ -1528,8 +1542,8 @@ function drawTip() {
     ctx.textAlign = 'left'; ctx.globalAlpha = 1;
   }
 }
-function drawLeafShape(x, y, ang, Lf, hue, lit) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+function drawLeafShape(x, y, ang, Lf, hue, lit, wide = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(1, wide);
   const g = ctx.createLinearGradient(0, 0, Lf, 0);
   g.addColorStop(0, `hsl(${hue},${50 + lit * 10}%,${28 + lit * 10}%)`);
   g.addColorStop(0.6, `hsl(${hue + 6},${55 + lit * 8}%,${44 + lit * 12}%)`);
@@ -1547,18 +1561,41 @@ function drawPlant(p) {
   const P = plantGeom(p);
   const T = TYPES[p.type];
   const wilt = p.wilt;
-  const stemCol = p.dead ? '#6b5a3a' : css(mixc([95, 169, 68], [150, 130, 80], wilt));
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#2d5a1f'; ctx.lineWidth = 13;
+  const stemCol = p.dead ? '#6b5a3a' : T.tree ? css(mixc([132, 96, 62], [150, 130, 80], wilt)) : css(mixc([95, 169, 68], [150, 130, 80], wilt));
+  const thick = T.tree ? p.stemH / 16 : 0;
+  const autumn = T.drop && S.seasonIdx === 2, bare = T.drop && S.seasonIdx === 3;
+  let [hue, ll, lw] = T.leaf;
+  if (autumn) hue = p.type === 'maple' ? 12 : 40;
+  if (bare) { hue = 30; ll *= 0.5; }
+  // a broad crown for trees, a wide low mound for shrubs and herbs
+  if (!p.dead && (T.tree || T.bush) && p.stemH >= 50) {
+    const g = Math.min(1, (p.stemH - 40) / 150);
+    const cx = T.tree ? P.tx : p.x, cy = T.tree ? P.ty + 18 : SURF - 16 - 22 * g;
+    const R = T.tree ? 24 + 30 * g : 18 + 20 * g;
+    const spots = T.tree
+      ? (p.type === 'gum' ? [[-0.9, 0.5, .55], [0.8, -0.1, .6], [-0.2, -0.6, .65], [0.5, 0.9, .5]]
+        : [[0, -0.35, 1], [-0.85, 0.25, .75], [0.85, 0.25, .75], [-0.35, 0.6, .7], [0.4, 0.6, .7]])
+      : [[0, -0.3, .9], [-1.1, 0.25, .75], [1.1, 0.25, .75], [-0.5, 0.45, .8], [0.55, 0.45, .8]];
+    if (bare) {                       // winter: bare branches
+      ctx.strokeStyle = '#5a4230'; ctx.lineWidth = 4;
+      for (const [ox, oy] of spots) { ctx.beginPath(); ctx.moveTo(cx, cy + R * 0.5); ctx.quadraticCurveTo(cx + ox * R * 0.4, cy, cx + ox * R, cy + oy * R - 6); ctx.stroke(); }
+    } else {
+      const sat = autumn ? 70 : 45;
+      for (let k = 0; k < 2; k++) {
+        ctx.fillStyle = `hsl(${hue},${sat}%,${k ? 36 : 25}%)`;
+        for (const [ox, oy, rr] of spots) { ctx.beginPath(); ctx.arc(cx + ox * R - k * 3, cy + oy * R - k * 4, R * rr * (k ? 0.72 : 1), 0, 7); ctx.fill(); }
+      }
+    }
+  }
+  ctx.strokeStyle = T.tree ? '#4a3220' : '#2d5a1f'; ctx.lineWidth = 13 + thick;
   ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
-  ctx.strokeStyle = stemCol; ctx.lineWidth = 7;
+  ctx.strokeStyle = stemCol; ctx.lineWidth = 7 + thick;
   ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
   if (p.dead) { ctx.fillStyle = 'rgba(40,30,20,.8)'; ctx.beginPath(); ctx.ellipse(p.x, SURF - 8, 20, 6, 0, 0, 7); ctx.fill(); return; }
   ensureLeafHp(p);
-  const hue = { sprout: 98, sunflower: 88, mint: 120, bean: 105, trap: 80 }[p.type];
   for (let i = 0; i < p.leaves; i++) {
     const g = leafGeom(p, i, P);
-    drawLeafShape(g.x, g.y, g.ang, g.Lf, hue + (i % 3) * 5 - wilt * 12, S.light - wilt * 0.4);
+    drawLeafShape(g.x, g.y, g.ang, g.Lf * ll, hue + (i % 3) * 5 - wilt * 12, S.light - wilt * 0.4, lw);
     const hp = p.leafHp[i] !== undefined ? p.leafHp[i] : 100;
     if (hp < 70) {
       const mx = g.x + Math.cos(g.ang) * g.Lf * 0.6, my = g.y + Math.sin(g.ang) * g.Lf * 0.6;
@@ -1568,7 +1605,7 @@ function drawPlant(p) {
   }
   // head by type
   const fx = P.tx, fy = P.ty - 2;
-  if (p.type === 'sunflower' && p.stemH >= 90) {
+  if (T.head === 'sun' && p.stemH >= 90) {
     for (let i = 0; i < 10; i++) {
       const a = i / 10 * Math.PI * 2 + S.t * 0.15;
       ctx.fillStyle = '#ffd34d';
@@ -1586,21 +1623,36 @@ function drawPlant(p) {
   } else if (p.type === 'bean') {
     ctx.strokeStyle = '#7ab04a'; ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(fx - 6 + i * 6, fy); ctx.lineTo(fx - 6 + i * 6, fy + 16); ctx.stroke(); }
-  } else if (p.stemH >= 180) {
-    for (let i = 0; i < 6; i++) {
-      const a = i / 6 * Math.PI * 2 + S.t * 0.2;
-      ctx.fillStyle = i % 2 ? '#ff8fb1' : '#ffb4cb';
-      ctx.beginPath(); ctx.ellipse(fx + Math.cos(a) * 9, fy + Math.sin(a) * 9, 7, 4.5, a, 0, 7); ctx.fill();
+  } else if (T.head === 'blossom' && p.stemH >= (T.tree ? 100 : 130)) {
+    const spots = T.tree ? [[0, 0], [-22, 16], [24, 12]] : [[0, 0]];
+    for (const [ox, oy] of spots) {
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2 + S.t * 0.2;
+        ctx.fillStyle = T.petal;
+        ctx.beginPath(); ctx.ellipse(fx + ox + Math.cos(a) * 7, fy + oy + Math.sin(a) * 7, 6, 4, a, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, 4, 0, 7); ctx.fill();
     }
-    ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(fx, fy, 5, 0, 7); ctx.fill();
+  } else if (T.head === 'rose' && p.stemH >= 80) {
+    for (const [ox, oy] of [[0, 0], [-18, 24], [17, 34]]) {
+      for (let r = 10; r > 2; r -= 3) { ctx.fillStyle = r % 2 ? '#ff5d77' : '#c81e45'; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, r, 0, 7); ctx.fill(); }
+    }
+  } else if (T.head === 'spike' && p.stemH >= 70) {
+    ctx.fillStyle = T.petal;
+    for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(fx + (i % 2 ? 4 : -4), fy - i * 4, 3.5, 0, 7); ctx.fill(); }
+  } else if (T.head === 'puff' && p.stemH >= 110) {
+    ctx.fillStyle = '#f6e7a8';
+    for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(fx + Math.cos(i * 2.4) * (6 + i * 2), fy + 8 + Math.sin(i * 2.4) * 12, 3.5, 0, 7); ctx.fill(); }
   } else {
     ctx.fillStyle = '#7fc45a'; ctx.beginPath(); ctx.ellipse(P.tx, P.ty - 4, 6, 9, 0, 0, 7); ctx.fill();
   }
   // fruit hangs below the head
   for (let i = 0; i < p.fruitCount; i++) {
-    const fxp = fx - 10 + i * 10, fyp = fy + 14 + (i % 2) * 4;
-    ctx.fillStyle = '#e8702a'; ctx.beginPath(); ctx.arc(fxp, fyp, 5.5, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff0c0'; ctx.beginPath(); ctx.arc(fxp - 2, fyp - 2, 1.4, 0, 7); ctx.fill();
+    const spread = T.tree || T.bush ? 26 : 10, base = T.bush ? SURF - 34 : fy + 14 + (T.tree ? 14 : 0);
+    const fxp = (T.bush ? p.x : fx) - spread + i * spread, fyp = base + (i % 2) * (T.tree || T.bush ? 14 : 4);
+    const fr = 5.5 * (T.big || 1);
+    ctx.fillStyle = T.fc || '#e8702a'; ctx.beginPath(); ctx.ellipse(fxp + (T.big ? (i - 1) * 8 : 0), fyp, p.type === 'lemon' ? fr * 1.3 : fr, fr, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,192,.9)'; ctx.beginPath(); ctx.arc(fxp + (T.big ? (i - 1) * 8 : 0) - 2, fyp - 2, 1.4, 0, 7); ctx.fill();
   }
   // label
   ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -2400,7 +2452,7 @@ function showMenu(afterGame) {
   const types = document.getElementById('types');
   const modes = document.getElementById('modes');
   types.innerHTML = '';
-  for (const k of ['sprout', 'sunflower']) {
+  for (const k of openTypes()) {
     const b = document.createElement('button');
     b.className = 'chip' + (chosenType === k ? ' on' : '');
     b.innerHTML = `${TYPES[k].name}<small>${TYPES[k].note}</small>`;
@@ -2408,11 +2460,21 @@ function showMenu(afterGame) {
     types.appendChild(b);
   }
   modes.innerHTML = '';
+  if (afterGame && S && S.over && S.won) {
+    const g = document.createElement('button');
+    g.className = 'btn'; g.textContent = 'Keep growing this garden';
+    g.onclick = () => { S.over = false; S.paused = false; S.mode = 'endless'; ov.classList.add('hide'); };
+    modes.appendChild(g);
+  }
   if (!afterGame && S && !S.over && S.started) {
     const r = document.createElement('button');
     r.className = 'btn ghost'; r.textContent = 'Resume';
     r.onclick = () => { ov.classList.add('hide'); S.paused = false; };
     modes.appendChild(r);
+    const again = document.createElement('button');
+    again.className = 'btn ghost'; again.textContent = 'Restart';
+    again.onclick = () => start(S.mode, chosenType);
+    modes.appendChild(again);
   }
   const list = [
     ['campaign', 'Campaign', 'Four seasons with bosses'],
@@ -2447,7 +2509,19 @@ function openPanel(kind) {
   if (!S) return;
   S.paused = true;
   pan.classList.remove('hide');
-  if (kind === 'up') {
+  if (kind === 'plant') {
+    let h = `<h2>Choose a plant</h2><p>150 nutrients. Pick one, then tap the soil.</p>`;
+    for (const c of CATS) {
+      h += `<h3 style="margin:14px 0 4px">${c}</h3>`;
+      for (const [k, T] of Object.entries(TYPES)) {
+        if (T.cat !== c) continue;
+        const ok = S.unlocked[k];
+        h += `<div class="row"><div>${T.name}<small>${T.note}</small></div><button class="btn" ${ok ? '' : 'disabled'} data-pick="${k}">${ok ? 'Pick' : 'Find seed'}</button></div>`;
+      }
+    }
+    panc.innerHTML = h + `<button class="btn ghost" data-close>Close</button>`;
+    panc.scrollTop = 0;
+  } else if (kind === 'up') {
     const keep = panc.scrollTop;
     let h = `<h2>Upgrades</h2><p>Nutrients: ${fmt(S.nut)}</p>`;
     for (const k of Object.keys(UPG)) {
@@ -2466,6 +2540,7 @@ function openPanel(kind) {
     h += `</div><button class="btn ghost" data-close>Close</button>`;
     panc.innerHTML = h;
   }
+  panc.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { closePanel(); S.sel = 'plant:' + b.dataset.pick; S.guard = null; refreshBar(); });
   panc.querySelectorAll('[data-up]').forEach(b => b.onclick = () => buyUpgrade(b.dataset.up, kind));
   panc.querySelectorAll('[data-close]').forEach(b => b.onclick = closePanel);
 }
@@ -2590,6 +2665,8 @@ cv.addEventListener('pointerdown', e => {
     S.guard = null;
     return;
   }
+  const own = S.plants.find(q => !q.dead && Math.abs(q.x - p.x) < 34 && p.y < SURF && p.y > topY(q) - 30);
+  if (own) { goToPlant(own); return; }
   if (!S.focus && !p.strip && p.y > SURF) { drag = true; target = p; }
 });
 cv.addEventListener('pointermove', e => {
@@ -2602,6 +2679,27 @@ cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('pointerleave', () => { mouse = null; pouring = false; });
 
+// move the digging tip to another plant's roots: to the last place you dug from it
+function goToPlant(p) {
+  let best = null;
+  for (let i = S.trail.length - 1; i >= 0 && !best; i--) {
+    let q = S.trail[i]; while (q.par) q = q.par;
+    if (Math.abs(q.x - p.x) < 24 && q.y < SURF + 60) best = S.trail[i];
+  }
+  if (!best) { let bd = Infinity; for (const q of S.trail) { const d = Math.hypot(q.x - p.x, q.y - SURF - 44); if (d < bd) { bd = d; best = q; } } }
+  if (!best) return;
+  S.tip = { x: best.x, y: best.y }; S.lastFree = { x: best.x, y: best.y }; S.cur = best;
+  S.possessed = null; S.viewT = 0; S.focus = null; drag = false; target = null;
+  S.cam.x = clamp(best.x - VW / 2, X0, WW - VW); S.cam.y = clamp(best.y - VH / 2, 0, WH - VH);
+  S.atPlant = p;
+  note(best.x, best.y - 30, 'Digging from your ' + TYPES[p.type].name);
+}
+function nextPlant() {
+  if (S.over) return;
+  const live = livePlants().sort((a, b) => a.x - b.x);
+  if (live.length < 2) { note(S.tip.x, S.tip.y - 30, 'Plant another one first'); return; }
+  goToPlant(live[(live.indexOf(S.atPlant) + 1) % live.length]);
+}
 function toggleSel(k) {
   if (!S || S.over) return;
   if (k.startsWith('plant:') && !S.unlocked[k.slice(6)]) { note(S.tip.x, S.tip.y - 30, 'Find this seed underground first'); return; }
@@ -2615,6 +2713,8 @@ document.querySelectorAll('.gk[data-a]').forEach(b => b.addEventListener('click'
   const a = b.dataset.a;
   if (a === 'possess') togglePossess();
   if (a === 'view') viewPlant();
+  if (a === 'plant') { if (S.sel && S.sel.startsWith('plant:')) { S.sel = null; refreshBar(); } else if (!S.over) openPanel('plant'); }
+  if (a === 'next') nextPlant();
   if (a === 'up') openPanel('up');
   if (a === 'album') openPanel('album');
   if (a === 'map') toggleMap();
@@ -2633,11 +2733,12 @@ function refreshBar() {
     b.classList.toggle('poor', !!S && !locked && k !== 'water' && k !== 'feed' && S.nut < cost);
   });
   if (!S) return;
+  document.getElementById('plantLabel').textContent = S.sel && S.sel.startsWith('plant:') ? 'Planting ' + TYPES[S.sel.slice(6)].name + ' ✕' : 'Plant';
   hintEl.textContent = S.sel === 'water'
     ? 'Hold and drag over the garden to pour water on the nearest plant.'
     : (S.sel === 'feed' ? 'Tap a guard to feed it a piece of fruit. Happy guards level up.'
     : (S.sel && S.sel.startsWith('plant:') ? 'Tap the soil to plant a new seedling. Keep plants apart.'
-    : (S.sel ? 'Tap the garden to place your guard.' : 'Arrows or drag to dig. Guards defend on their own. Tap a guard, then tap to move it. Possess a selected guard to take control for a while.')));
+    : (S.sel ? 'Tap the garden to place your guard.' : 'Arrows or drag to dig. Tap a plant to dig from it. Guards defend on their own. Tap a guard, then tap to move it. Possess a selected guard to take control for a while.')));
 }
 setInterval(refreshBar, 200);
 
