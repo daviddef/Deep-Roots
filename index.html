@@ -128,7 +128,8 @@
 (() => {
 // ---------- world constants ----------
 const VW = 960, VH = 600;          // what you see
-const WW = 2400, WH0 = 1400;
+const WH0 = 1400, MID = 1200;
+let X0 = 0, WW = 2400;              // left and right edges: the Bigger garden upgrade pushes them out
 let WH = WH0;                       // the garden gets deeper as you dig: there is no bottom
 const SURF = 300;                  // soil surface (world y)
 const WT = 1000;                   // water table: the soil below this line is soaked
@@ -150,22 +151,37 @@ function visibleLayers(bottom) {
   for (let i = Math.max(0, Math.floor((S.cam.y - WH0) / 900)); WH0 + i * 900 < bottom; i++) out.push(zone(i));
   return out;
 }
+function growGarden() {
+  const add = 400, strips = [[X0 - add, X0], [WW, WW + add]];
+  X0 -= add; WW += add;
+  const tall = WH - SURF - 60, share = tall / 1040;
+  for (const [a, b] of strips) {
+    const near = [];
+    for (let i = 0; i < Math.round(3 * share); i++) { const c = { x: rnd(a + 60, b - 60), y: rnd(SURF + 300, WH - 60), rx: rnd(50, 90), ry: rnd(28, 46) }; near.push(c); S.caves.push(c); }
+    for (let i = 0, made = 0; i < 600 && made < 15 * share; i++) {
+      const x = rnd(a + 20, b - 20), y = rnd(SURF + 60, WH - 30), r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
+      if (S.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 16) || near.some(c => Math.abs(c.x - x) < c.rx + r && Math.abs(c.y - y) < c.ry + r)) continue;
+      S.rocks.push({ x, y, r, rot: rnd(0, 6) }); made++;
+    }
+    for (let i = 0; i < 20; i++) { const x = rnd(a + 30, b - 30), y = rnd(SURF + 40, SURF + 700); if (!S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod }); }
+  }
+}
 function extendWorld() {
   const y0 = WH, y1 = WH + 600;
   WH = y1;
   const near = [];
   for (let i = 0; i < 6; i++) {
-    const c = { x: rnd(60, WW - 60), y: rnd(y0 + 50, y1 - 50), rx: rnd(50, 90), ry: rnd(28, 46) };
+    const c = { x: rnd(X0 + 60, WW - 60), y: rnd(y0 + 50, y1 - 50), rx: rnd(50, 90), ry: rnd(28, 46) };
     near.push(c); S.caves.push(c);
   }
   for (let i = 0, made = 0; i < 400 && made < 34; i++) {
-    const x = rnd(40, WW - 40), y = rnd(y0 + 20, y1 - 20), r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
+    const x = rnd(X0 + 40, WW - 40), y = rnd(y0 + 20, y1 - 20), r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
     if (S.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 16)) continue;
     if (near.some(c => Math.abs(c.x - x) < c.rx + r && Math.abs(c.y - y) < c.ry + r)) continue;
     S.rocks.push({ x, y, r, rot: rnd(0, 6) }); made++;
   }
   for (let i = 0; i < 24; i++) {
-    const x = rnd(30, WW - 30), y = rnd(y0, y1);
+    const x = rnd(X0 + 30, WW - 30), y = rnd(y0, y1);
     if (!S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
   }
   // the rarest thing in the game: the Cosmic Seed, only very far down
@@ -186,6 +202,7 @@ const SEASONS = [
   { n: 'Winter', rain: 0.5, loss: 0.6, grow: 0.0, pest: 0.7, fruit: 0.5, tint: 0.8 }
 ];
 const UPG = {
+  land:     { n: 'Bigger garden',       c: 100, max: 5, d: 'More land left and right, with room for another plant' },
   frogP:    { n: 'Power up: Frogs',     c: 60, max: 5, d: 'Harder, faster. 3: long tongue. 5: swallows caterpillars whole' },
   ladybugP: { n: 'Power up: Ladybirds', c: 50, max: 5, d: 'Harder, faster. 3: swift flight. 5: clears a cluster of aphids' },
   birdP:    { n: 'Power up: Birds',     c: 70, max: 5, d: 'Harder, faster. 3: hunts caterpillars too. 5: triple strike' },
@@ -322,19 +339,19 @@ function saveAlbum() { try { localStorage.setItem('deeproots-album', JSON.string
 
 function fresh(o) {
   RF = o.mode === 'daily' ? mulberry(hashStr(dayKey())) : Math.random;
-  WH = WH0;
-  const start = newPlant(WW / 2, o.type);
+  WH = WH0; X0 = 0; WW = 2400;
+  const start = newPlant(MID, o.type);
   const s = {
     mode: o.mode, t: 0, clock: 0, seasonIdx: 0, bossSpawned: [false, false, false], boss: null, hawk: null,
     phase: 0.3, light: 0.5, rain: { on: false, left: 0, next: 8, intensity: 1 }, wet: 0, spawnAcc: 0, drops: [],
     tank: 40, nut: o.mode === 'sandbox' ? 999 : 120, rootHp: 100, rootMax: 100, fruit: 0,
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
-    rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(WW / 2), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
-    tip: { x: WW / 2, y: SURF + 40 }, lastFree: { x: WW / 2, y: SURF + 40 }, stuckT: 0, tipNote: 0,
+    rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
+    tip: { x: MID, y: SURF + 40 }, lastFree: { x: MID, y: SURF + 40 }, stuckT: 0, tipNote: 0,
     up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
-    cam: { x: WW / 2 - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
+    cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
   };
   s.cur = s.trail[s.trail.length - 1];
   S = s;
@@ -346,15 +363,15 @@ function fresh(o) {
 function genWorld(s) {
   // caves first, so treasure can sit inside them
   for (let i = 0; i < 18; i++) {
-    const y = rnd(SURF + 300, WH - 120), x = rnd(60, WW - 60);
+    const y = rnd(SURF + 300, WH - 120), x = rnd(X0 + 60, WW - 60);
     if (Math.abs(y - WT) < 40) continue;
     s.caves.push({ x, y, rx: rnd(50, 90), ry: rnd(28, 46) });
   }
   // rocks, harder the deeper they sit
   let guard = 0;
   while (s.rocks.length < 90 && guard++ < 1200) {
-    const x = rnd(40, WW - 40), y = rnd(SURF + 60, WH - 30);
-    if (Math.abs(x - WW / 2) < 70 && y < SURF + 150) continue;
+    const x = rnd(X0 + 40, WW - 40), y = rnd(SURF + 60, WH - 30);
+    if (Math.abs(x - MID) < 70 && y < SURF + 150) continue;
     if (Math.abs(y - WT) < 30) continue;
     const r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
     if (s.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 16)) continue;
@@ -368,7 +385,7 @@ function genWorld(s) {
 function wet() { return S.trail.some(q => q.y > WT); }
 function spawnPod(anywhere) {
   for (let i = 0; i < 12; i++) {
-    const x = rnd(30, WW - 30), y = anywhere ? rnd(SURF + 40, WH - 30) : rnd(Math.max(SURF + 40, S.tip.y - 900), Math.min(WH - 30, S.tip.y + 900));
+    const x = rnd(X0 + 30, WW - 30), y = anywhere ? rnd(SURF + 40, WH - 30) : rnd(Math.max(SURF + 40, S.tip.y - 900), Math.min(WH - 30, S.tip.y + 900));
     if (S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) continue;
     S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
     return;
@@ -396,11 +413,11 @@ function snapGuard(k, x, y) {
   if (k === 'ladybug') {
     // on a plant stem if you tap one, otherwise on the ground
     const q = livePlants().find(q => Math.abs(q.x - x) < 36 && y < SURF - 16 && y > SURF - q.stemH - 10);
-    return q ? { x: q.x, y: clamp(y, SURF - q.stemH, SURF - 16) } : { x: clamp(x, 20, WW - 20), y: SURF - 9 };
+    return q ? { x: q.x, y: clamp(y, SURF - q.stemH, SURF - 16) } : { x: clamp(x, X0 + 20, WW - 20), y: SURF - 9 };
   }
-  if (k === 'bird') return { x: clamp(x, 20, WW - 20), y: SURF - 14 };
-  if (k === 'frog') return { x: clamp(x, 20, WW - 20), y: SURF - 6 };
-  let best = { x: WW / 2, y: SURF + 40 }, bd = Infinity;
+  if (k === 'bird') return { x: clamp(x, X0 + 20, WW - 20), y: SURF - 14 };
+  if (k === 'frog') return { x: clamp(x, X0 + 20, WW - 20), y: SURF - 6 };
+  let best = { x: MID, y: SURF + 40 }, bd = Infinity;
   for (const p of S.trail) { const dd = Math.hypot(p.x - x, p.y - y); if (dd < bd) { bd = dd; best = p; } }
   return { x: best.x, y: Math.max(best.y, SURF + 26) };
 }
@@ -418,9 +435,9 @@ function place(k, x, y) {
 }
 function placePlant(type, x) {
   if (!S.unlocked[type]) { note(x, SURF - 40, 'Find this seed first'); return; }
-  if (livePlants().length >= 5) { note(x, SURF - 40, 'Five plants is the most'); return; }
+  if (livePlants().length >= 5 + lv('land')) { note(x, SURF - 40, 'No more room: buy Bigger garden'); return; }
   if (S.nut < COST.plant) { note(x, SURF - 40, `Need ${COST.plant} nutrients`); return; }
-  const px = clamp(x, 40, WW - 40);
+  const px = clamp(x, X0 + 40, WW - 40);
   if (S.plants.some(p => !p.dead && Math.abs(p.x - px) < 260)) { note(px, SURF - 40, 'Too close to another plant'); return; }
   S.nut -= COST.plant;
   S.plants.push(newPlant(px, type));
@@ -433,8 +450,8 @@ function placePlant(type, x) {
 // pests arrive just beyond your outermost plants, so the walk in stays short
 function edgeX(left, reach = 640) {
   const xs = livePlants().map(p => p.x);
-  if (!xs.length) return left ? -30 : WW + 30;
-  return left ? Math.max(-30, Math.min(...xs) - reach) : Math.min(WW + 30, Math.max(...xs) + reach);
+  if (!xs.length) return left ? X0 - 30 : WW + 30;
+  return left ? Math.max(X0 - 30, Math.min(...xs) - reach) : Math.min(WW + 30, Math.max(...xs) + reach);
 }
 function spawnCat() {
   const L = rand01() < 0.5;
@@ -448,7 +465,7 @@ function spawnHopper() {
 }
 function aimHopper(h) {
   const live = livePlants();
-  if (!live.length) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < WW / 2 ? -60 : WW + 60; h.y1 = 20; return; }
+  if (!live.length) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < MID ? X0 - 60 : WW + 60; h.y1 = 20; return; }
   const p = live[Math.floor(rand01() * live.length)];
   const P = plantGeom(p);
   const i = Math.floor(rand01() * Math.max(1, p.leaves));
@@ -468,12 +485,12 @@ function spawnAphid() {
 function spawnGrub() {
   const y = rnd(SURF + 60, WH - 40);
   if (y > WT) return;
-  S.grubs.push({ x: rnd(40, WW - 40), y, vx: (rand01() < 0.5 ? -1 : 1) * rnd(10, 22), ph: rand01() * 6, dead: false, kind: 'grub' });
+  S.grubs.push({ x: rnd(X0 + 40, WW - 40), y, vx: (rand01() < 0.5 ? -1 : 1) * rnd(10, 22), ph: rand01() * 6, dead: false, kind: 'grub' });
 }
 function spawnMole() {
   const L = rand01() < 0.5;
   const y = rnd(SURF + 60, SURF + 200);
-  S.moles.push({ x: L ? -20 : WW + 20, y, tx: WW / 2, ty: SURF + 40, repick: 0, life: 40, hp: 20, dir: L ? 1 : -1, dead: false, ph: rand01() * 6, boss: false });
+  S.moles.push({ x: L ? X0 - 20 : WW + 20, y, tx: MID, ty: SURF + 40, repick: 0, life: 40, hp: 20, dir: L ? 1 : -1, dead: false, ph: rand01() * 6, boss: false });
 }
 function spawnBoss(i) {
   if (i === 0) {
@@ -483,7 +500,7 @@ function spawnBoss(i) {
     announce('Boss: the Cutworm King is coming!');
   } else if (i === 1) {
     const L = rand01() < 0.5;
-    const m = { x: L ? -40 : WW + 40, y: SURF + 140, tx: WW / 2, ty: SURF + 60, repick: 0, life: 1e9, hp: 160, dir: L ? 1 : -1, dead: false, ph: 0, boss: true, name: 'Mole King' };
+    const m = { x: L ? X0 - 40 : WW + 40, y: SURF + 140, tx: MID, ty: SURF + 60, repick: 0, life: 1e9, hp: 160, dir: L ? 1 : -1, dead: false, ph: 0, boss: true, name: 'Mole King' };
     S.moles.push(m); S.boss = m;
     announce('Boss: the Mole King is digging up from below!');
   } else {
@@ -557,7 +574,7 @@ function spawnTermite() {
   const t = pickRootTarget();
   if (!t) return false;
   const side = rand01() < 0.5 ? -1 : 1;
-  S.termites.push({ x: clamp(t.x + side * 300, 10, WW - 10), y: clamp(t.y + rnd(-60, 60), SURF + 30, WH - 20), target: t, chew: 0, hp: 16, dir: -side, ph: 0, dead: false, kind: 'termite' });
+  S.termites.push({ x: clamp(t.x + side * 300, X0 + 10, WW - 10), y: clamp(t.y + rnd(-60, 60), SURF + 30, WH - 20), target: t, chew: 0, hp: 16, dir: -side, ph: 0, dead: false, kind: 'termite' });
   announce('A termite is after your roots! Tap it or send an ant');
   return true;
 }
@@ -749,7 +766,7 @@ function update(dt) {
     if (d > 1) { const st = Math.min(d, sp * dt * 1.4); S.tip.x += ex / d * st; S.tip.y += ey / d * st; }
   }
   for (let pass = 0; pass < 3; pass++) {
-    S.tip.x = clamp(S.tip.x, 8, WW - 8);
+    S.tip.x = clamp(S.tip.x, X0 + 8, WW - 8);
     S.tip.y = clamp(S.tip.y, SURF + 12, WH - 8);
     for (const r of S.rocks) {
       const ddx = S.tip.x - r.x, ddy = S.tip.y - r.y, d = Math.hypot(ddx, ddy), min = r.r + 6;
@@ -759,7 +776,7 @@ function update(dt) {
       }
     }
   }
-  S.tip.x = clamp(S.tip.x, 8, WW - 8);
+  S.tip.x = clamp(S.tip.x, X0 + 8, WW - 8);
   S.tip.y = clamp(S.tip.y, SURF + 12, WH - 8);
   if (rockAt(S.tip.x, S.tip.y)) { S.tip.x = S.lastFree.x; S.tip.y = S.lastFree.y; }
   else S.lastFree = { x: S.tip.x, y: S.tip.y };
@@ -825,7 +842,7 @@ function update(dt) {
     S.tOrb -= dt;
     if (S.tOrb <= 0 && S.orbs.length < 3) {
       const kinds = ['sun', 'rain', 'gust', 'pollen'];
-      S.orbs.push({ x: clamp(tall.x + rnd(-80, 80), 30, WW - 30), y: clamp(SURF - tall.stemH - rnd(40, 120), 30, SURF - 60), kind: kinds[Math.floor(rand01() * 4)], life: 12, ph: rand01() * 6 });
+      S.orbs.push({ x: clamp(tall.x + rnd(-80, 80), X0 + 30, WW - 30), y: clamp(SURF - tall.stemH - rnd(40, 120), 30, SURF - 60), kind: kinds[Math.floor(rand01() * 4)], life: 12, ph: rand01() * 6 });
       S.tOrb = 14;
     }
   }
@@ -890,11 +907,11 @@ function update(dt) {
       if (p >= 1) { h.state = 'chew'; h.chewT = 0; h.x = h.x1; h.y = h.y1; }
     } else if (h.state === 'chew') {
       h.chewT += dt;
-      if (h.plant && h.plant.dead) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < WW / 2 ? -60 : WW + 60; h.y1 = 20; }
+      if (h.plant && h.plant.dead) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < MID ? X0 - 60 : WW + 60; h.y1 = 20; }
       else if (h.chewT >= 3) {
         h.chewT = 0; h.eaten++;
         if (h.plant && h.plant.leaves > 2) { h.plant.leaves -= 1; ensureLeafHp(h.plant); note(h.x, h.y - 14, 'Leaf eaten'); burst(h.x, h.y, '#9ee06a', 8); }
-        if (h.eaten >= 2) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < WW / 2 ? -60 : WW + 60; h.y1 = 20; }
+        if (h.eaten >= 2) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < MID ? X0 - 60 : WW + 60; h.y1 = 20; }
         else aimHopper(h);
       }
     } else if (h.state === 'out') {
@@ -950,7 +967,7 @@ function update(dt) {
   for (const h of deadHoppers) burst(h.x, h.y, '#c8e46a', 10);
   for (const a of deadAphids) burst(a.x, a.y, '#8fd14f', 6);
   for (const m of deadMoles) burst(m.x, m.y, '#8a5a33', 8);
-  S.cats = S.cats.filter(c => c.hp > 0 && c.x > -200 && c.x < WW + 200);
+  S.cats = S.cats.filter(c => c.hp > 0 && c.x > X0 - 200 && c.x < WW + 200);
   S.hoppers = S.hoppers.filter(h => h.hp > 0);
   S.aphids = S.aphids.filter(a => !a.dead && a.hp > 0);
   S.grubs = S.grubs.filter(g => !g.dead);
@@ -1055,8 +1072,8 @@ function updateGuard(d, dt, SM) {
       d.p = p; d.cx = d.x;
       if (p >= 1) { d.leap = null; d.h = 0; d.land = 0.16; d.wait = (d.weak ? 0.7 : 0.3) * (1 - 0.15 * pw); }
     } else if (manual) {
-      d.cx = clamp(d.cx + ax * 90 * dt, 20, WW - 20); d.x = d.cx; d.h = 0;
-      if (ax) { d.dir = Math.sign(ax); if (!d.wait && !d.crouch) d.crouch = { t: 0, x1: clamp(d.x + d.dir * 70, 20, WW - 20) }; }
+      d.cx = clamp(d.cx + ax * 90 * dt, X0 + 20, WW - 20); d.x = d.cx; d.h = 0;
+      if (ax) { d.dir = Math.sign(ax); if (!d.wait && !d.crouch) d.crouch = { t: 0, x1: clamp(d.x + d.dir * 70, X0 + 20, WW - 20) }; }
     } else { d.x = d.cx; d.h = 0; }
     // a frog crouches first, then makes a short hop, then settles before the next one
     if (!d.leap && !d.tongue && !manual && !d.crouch && !d.wait) {
@@ -1088,7 +1105,7 @@ function updateGuard(d, dt, SM) {
   } else if (d.type === 'ant') {
     if (manual) {
       const sp = (d.weak ? 40 : 70) * dt;
-      d.x = clamp(d.x + ax * sp, 8, WW - 8);
+      d.x = clamp(d.x + ax * sp, X0 + 8, WW - 8);
       d.y = clamp(d.y + ay * sp, SURF + 14, WH - 8);
       d.moving = !!(ax || ay);
       if (ax) d.dir = Math.sign(ax);
@@ -1098,7 +1115,7 @@ function updateGuard(d, dt, SM) {
         if (d.patrolT <= 0 || !d.patrol) {
           d.patrolT = rnd(3, 6);
           const a2 = rnd(0, 6.28), r2 = rnd(0, 50);
-          d.patrol = { x: clamp(d.hx + Math.cos(a2) * r2, 20, WW - 20), y: clamp(d.hy + Math.sin(a2) * r2, SURF + 26, WH - 10) };
+          d.patrol = { x: clamp(d.hx + Math.cos(a2) * r2, X0 + 20, WW - 20), y: clamp(d.hy + Math.sin(a2) * r2, SURF + 26, WH - 10) };
         }
       }
       const climbing = t && t.kind === 'aphid';
@@ -1139,7 +1156,7 @@ function moveFlyer(d, dt, t, tp, manual, ax, ay) {
     if (ay < 0 || d.cy < floor - 6) { if (d.mode !== 'fly') set('fly'); }
     else set(bug ? 'crawl' : 'perch');
     const sp = (d.mode === 'fly' ? (bug ? 110 : 190) : 34) * dt;
-    d.cx = clamp(d.cx + ax * sp, 20, WW - 20);
+    d.cx = clamp(d.cx + ax * sp, X0 + 20, WW - 20);
     d.cy = clamp(d.cy + ay * sp, SURF - 260, floor);
     d.moving = !!(ax || ay);
     d.x = d.cx; d.y = d.cy;
@@ -1212,8 +1229,13 @@ function endGame(won, text) {
 
 // ---------- drawing ----------
 // ---------- surface window: the whole surface stays in view while you dig ----------
-const STRIP_S = VW / WW, STRIP_WH = 320, STRIP_H = Math.round(STRIP_WH * STRIP_S);
+const STRIP_W = 2400, STRIP_S = VW / STRIP_W, STRIP_WH = 320, STRIP_H = Math.round(STRIP_WH * STRIP_S);
 let viewW = VW;
+function stripX() {
+  const xs = livePlants().map(p => p.x);
+  const mid = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : MID;
+  return clamp(mid - STRIP_W / 2, X0, WW - STRIP_W);
+}
 function stripOn() { return !!S && S.cam.y > 150; }
 function surfacePests() {
   return [...S.aphids, ...S.cats, ...S.hoppers, ...(S.hawk ? [S.hawk] : [])]
@@ -1222,14 +1244,16 @@ function surfacePests() {
 }
 function drawStrip(L) {
   const cam = S.cam;
-  S.cam = { x: 0, y: 0 }; viewW = WW;
+  const left = stripX();
+  S.cam = { x: left, y: 0 }; viewW = STRIP_W;
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, VW, STRIP_H); ctx.clip();
   ctx.scale(STRIP_S, STRIP_S);
+  ctx.translate(-left, 0);
   drawSky(L); drawSunMoon(L);
-  for (const c of clouds) drawCloud(((c.x + S.t * c.sp) % (WW + 200)) - 100, c.y, c.s, 0.55 + 0.35 * L);
+  for (const c of clouds) drawCloud(X0 + ((c.x + S.t * c.sp) % (WW - X0 + 200)) - 100, c.y, c.s, 0.55 + 0.35 * L);
   drawGround(L);
-  ctx.fillStyle = css(LAYERS[0].c0); ctx.fillRect(0, SURF + 12, WW, STRIP_WH - SURF);
+  ctx.fillStyle = css(LAYERS[0].c0); ctx.fillRect(left, SURF + 12, STRIP_W, STRIP_WH - SURF);
   for (const q of S.plants) drawPlant(q);
   for (const q of S.aphids) drawAphid(q);
   for (const q of S.cats) drawCat(q);
@@ -1266,7 +1290,7 @@ function drawSky(L) {
   if (L < 0.6) {
     const a = clamp((0.6 - L) * 2, 0, 1) * (S.rain.on ? 0.3 : 1);
     for (let i = 0; i < 120; i++) {
-      const x = (i * 397) % WW, y = (i * 131) % (SURF - 90);
+      const x = X0 + (i * 397) % (WW - X0), y = (i * 131) % (SURF - 90);
       if (x < cx - 20 || x > cx + viewW + 20) continue;
       const tw = 0.55 + 0.45 * Math.sin(S.t * 2 + i);
       ctx.fillStyle = `rgba(255,255,240,${a * tw})`;
@@ -1332,7 +1356,7 @@ function drawGround(L) {
   if (S.wet > 0.3) {
     ctx.fillStyle = `rgba(170,205,235,${0.5 * clamp((S.wet - 0.3) / 0.5, 0, 1)})`;
     for (let i = 0; i < 40; i++) {
-      const px = (i * 271) % WW;
+      const px = X0 + (i * 271) % (WW - X0);
       if (px < x0 || px > x1) continue;
       ctx.beginPath(); ctx.ellipse(px, SURF + 2, 22 + (i % 4) * 8, 3.5, 0, 0, 7); ctx.fill();
     }
@@ -1355,7 +1379,7 @@ function drawUnderground(L) {
   // hairline roots and cracks in the soil
   ctx.strokeStyle = 'rgba(235,200,160,.09)'; ctx.lineWidth = 1.2;
   for (let i = 0; i < 40; i++) {
-    const bx = Math.floor((x0 + i * 61) / 1) % WW;
+    const bx = X0 + (((Math.floor(x0 + i * 61) - X0) % (WW - X0)) + WW - X0) % (WW - X0);
     if (bx < x0 || bx > x0 + w) continue;
     ctx.beginPath(); ctx.moveTo(bx, SURF + 14); ctx.lineTo(bx + ((i * 13) % 20) - 10, SURF + 80 + (i % 5) * 40); ctx.stroke();
   }
@@ -1957,7 +1981,7 @@ function drawSelection() {
     const ok = S.nut >= COST.plant;
     ctx.strokeStyle = ok ? 'rgba(160,255,180,.95)' : 'rgba(255,120,110,.95)';
     ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(clamp(mouse.x, 40, WW - 40), SURF, 30, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(clamp(mouse.x, X0 + 40, WW - 40), SURF, 30, 0, 7); ctx.stroke(); ctx.setLineDash([]);
   }
   if (S.sel === 'water') drawWateringCan(mouse);
   if (S.guard && !S.sel) {
@@ -2015,7 +2039,7 @@ const inBox = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + 
 function lookAt(q) {
   S.focus = { x: q.x, y: q.y, who: q.who, t: 7 };
   S.viewT = 0; S.possessed = null; drag = false; target = null;
-  S.cam.x = clamp(q.x - VW / 2, 0, WW - VW); S.cam.y = clamp(q.y - VH / 2, 0, WH - VH);
+  S.cam.x = clamp(q.x - VW / 2, X0, WW - VW); S.cam.y = clamp(q.y - VH / 2, 0, WH - VH);
 }
 function followFocus(dt) {
   const f = S.focus;
@@ -2116,17 +2140,17 @@ function drawHUD() {
   // minimap across the bottom right
   const mw = 170, mh = 90, mx = VW - mw - 12, my = VH - mh - 12;
   rr(mx - 4, my - 4, mw + 8, mh + 8, 8); ctx.fillStyle = 'rgba(16,26,16,.7)'; ctx.fill();
-  const sx = mw / WW, sy = mh / WH;
+  const sx = mw / (WW - X0), sy = mh / WH, ox = mx - X0 * sx;
   ctx.fillStyle = '#4a2e19'; ctx.fillRect(mx, my + SURF * sy, mw, mh - SURF * sy);
   ctx.fillStyle = '#9fd47a'; ctx.fillRect(mx, my + SURF * sy - 1, mw, 2);
   ctx.fillStyle = '#e8b980';
-  for (let i = 0; i < S.trail.length; i += 2) ctx.fillRect(mx + S.trail[i].x * sx - 1, my + S.trail[i].y * sy - 1, 2, 2);
+  for (let i = 0; i < S.trail.length; i += 2) ctx.fillRect(ox + S.trail[i].x * sx - 1, my + S.trail[i].y * sy - 1, 2, 2);
   ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui, sans-serif'; ctx.fillText('MAP (tap)', mx + 4, my + 11);
-  for (const p of S.plants) { ctx.fillStyle = p.dead ? '#776' : '#b8f58a'; ctx.fillRect(mx + p.x * sx - 2, my + SURF * sy - 4, 4, 4); }
-  ctx.fillStyle = '#ff6a50'; for (const m of S.termites) ctx.fillRect(mx + m.x * sx - 2, my + m.y * sy - 2, 4, 4);
-  ctx.fillStyle = '#ffe9a8'; ctx.fillRect(mx + S.tip.x * sx - 1, my + S.tip.y * sy - 1, 3, 3);
+  for (const p of S.plants) { ctx.fillStyle = p.dead ? '#776' : '#b8f58a'; ctx.fillRect(ox + p.x * sx - 2, my + SURF * sy - 4, 4, 4); }
+  ctx.fillStyle = '#ff6a50'; for (const m of S.termites) ctx.fillRect(ox + m.x * sx - 2, my + m.y * sy - 2, 4, 4);
+  ctx.fillStyle = '#ffe9a8'; ctx.fillRect(ox + S.tip.x * sx - 1, my + S.tip.y * sy - 1, 3, 3);
   ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1;
-  ctx.strokeRect(mx + S.cam.x * sx, my + S.cam.y * sy, VW * sx, VH * sy);
+  ctx.strokeRect(ox + S.cam.x * sx, my + S.cam.y * sy, VW * sx, VH * sy);
   // arrows at the screen edge point to termites you can't see
   for (const m of S.termites) {
     const px = m.x - S.cam.x, py = m.y - S.cam.y;
@@ -2180,7 +2204,7 @@ function render() {
   drawSky(L);
   drawSunMoon(L);
   for (const c of clouds) {
-    const x = ((c.x + S.t * c.sp) % (WW + 200)) - 100;
+    const x = X0 + ((c.x + S.t * c.sp) % (WW - X0 + 200)) - 100;
     if (x < S.cam.x - 120 || x > S.cam.x + VW + 120) continue;
     drawCloud(x, c.y, c.s, 0.55 + 0.35 * L);
   }
@@ -2287,9 +2311,9 @@ function toggleMap() { if (!S || S.over || S.space) return; S.focus = null; S.ma
 function mapView() {
   let low = WH0;
   for (const q of S.trail) low = Math.max(low, q.y + 200);
-  return { top: 56, sx: VW / WW, sy: (VH - 64) / (low - 100), y0: 100, low };
+  return { top: 56, sx: VW / (WW - X0), sy: (VH - 64) / (low - 100), y0: 100, low };
 }
-const mapXY = (v, x, y) => [x * v.sx, v.top + (y - v.y0) * v.sy];
+const mapXY = (v, x, y) => [(x - X0) * v.sx, v.top + (y - v.y0) * v.sy];
 function drawMap() {
   const v = mapView();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2337,7 +2361,7 @@ function mapTap(e) {
   if (!best) return;
   S.tip = { x: best.x, y: best.y }; S.lastFree = { x: best.x, y: best.y }; S.cur = best;
   S.possessed = null; S.viewT = 0; S.map = false;
-  S.cam.x = clamp(best.x - VW / 2, 0, WW - VW); S.cam.y = clamp(best.y - VH / 2, 0, WH - VH);
+  S.cam.x = clamp(best.x - VW / 2, X0, WW - VW); S.cam.y = clamp(best.y - VH / 2, 0, WH - VH);
 }
 
 // ---------- camera ----------
@@ -2353,7 +2377,7 @@ function updateCamera(dt) {
     const f = S.possessed || S.tip;
     tx = f.x - VW / 2; ty = f.y - VH / 2;
   }
-  tx = clamp(tx, 0, WW - VW); ty = clamp(ty, 0, WH - VH);
+  tx = clamp(tx, X0, WW - VW); ty = clamp(ty, 0, WH - VH);
   const k = 1 - Math.pow(0.001, dt);
   S.cam.x = lerp(S.cam.x, tx, k); S.cam.y = lerp(S.cam.y, ty, k);
 }
@@ -2451,6 +2475,7 @@ function buyUpgrade(k, kind) {
   if (lv(k) >= u.max) return;
   if (S.nut < cost) { note(S.tip.x, S.tip.y - 20, `Need ${fmt(cost)} nutrients`); return; }
   S.nut -= cost; S.up[k] = lv(k) + 1;
+  if (k === 'land') growGarden();
   if (k === 'tough') { S.rootMax = 100 + 50 * lv('tough'); }
   announce(`${u.n} level ${lv(k)}`);
   openPanel(kind);
@@ -2460,7 +2485,7 @@ function buyUpgrade(k, kind) {
 function toWorld(e, noStrip) {
   const r = cv.getBoundingClientRect();
   const sx = (e.clientX - r.left) * VW / r.width, sy = (e.clientY - r.top) * VH / r.height;
-  if (!noStrip && stripOn() && sy < STRIP_H) return { x: sx / STRIP_S, y: sy / STRIP_S, strip: true };
+  if (!noStrip && stripOn() && sy < STRIP_H) return { x: stripX() + sx / STRIP_S, y: sy / STRIP_S, strip: true };
   return { x: sx + S.cam.x, y: sy + S.cam.y };
 }
 function guardAt(x, y, reach = 40) { for (const d of S.defs) if (Math.hypot(d.x - x, d.y - y) < reach) return d; return null; }
@@ -2626,7 +2651,7 @@ addEventListener('keydown', e => {
   if (e.key.startsWith('Arrow')) { keys[e.key] = true; e.preventDefault(); }
   if (e.key === ' ' && S.possessed && S.possessed.type === 'frog' && !S.possessed.leap) {
     const f = S.possessed;
-    f.leap = { t: 0, dur: 0.45, x0: f.x, x1: clamp(f.x + f.dir * 110, 20, WW - 20) };
+    f.leap = { t: 0, dur: 0.45, x0: f.x, x1: clamp(f.x + f.dir * 110, X0 + 20, WW - 20) };
     e.preventDefault();
   }
   if (!S.over && !S.paused && KEYMAP[e.key]) toggleSel(KEYMAP[e.key]);
