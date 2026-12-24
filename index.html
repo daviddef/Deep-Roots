@@ -1285,7 +1285,7 @@ function drawStrip(L) {
   ctx.restore();
   S.cam = cam; viewW = VW;
   ctx.fillStyle = pests.length ? '#ff5a44' : 'rgba(255,255,255,.5)'; ctx.fillRect(0, STRIP_H, VW, 3);
-  const text = pests.length ? `SURFACE: ${pests.length} pest${pests.length > 1 ? 's' : ''}. Tap one` : 'SURFACE: all clear';
+  const text = pests.length ? `SURFACE: ${pests.length} pest${pests.length > 1 ? 's' : ''}. Tap to go up` : 'SURFACE: all clear. Tap to go up';
   ctx.font = '700 14px system-ui, sans-serif';
   const tw = ctx.measureText(text).width + 20;
   rr(8, 8, tw, 24, 8); ctx.fillStyle = pests.length ? 'rgba(150,30,20,.85)' : 'rgba(12,18,12,.7)'; ctx.fill();
@@ -2095,6 +2095,7 @@ function lookAt(q) {
 }
 function followFocus(dt) {
   const f = S.focus;
+  if (f.stay) return;                // a visit to the surface lasts until you head back
   let best = null, bd = 90;
   for (const q of dangers()) { const d = Math.hypot(q.x - f.x, q.y - f.y); if (q.who === f.who && d < bd) { bd = d; best = q; } }
   if (best) { f.x = best.x; f.y = best.y; } else f.t = Math.min(f.t, 1.5);   // dealt with: head back shortly
@@ -2104,7 +2105,7 @@ function followFocus(dt) {
 function drawAlarm(top) {
   alarmHits = [];
   if (S.focus) {
-    const fx = S.focus.x - S.cam.x, fy = S.focus.y - S.cam.y;
+    const fx = S.focus.stay ? -999 : S.focus.x - S.cam.x, fy = S.focus.y - S.cam.y;
     ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
     ctx.beginPath(); ctx.arc(fx, fy, 38 + Math.sin(S.t * 6) * 4, 0, 7); ctx.stroke(); ctx.setLineDash([]);
     rr(BACK.x, BACK.y, BACK.w, BACK.h, 10); ctx.fillStyle = '#ffe08a'; ctx.fill();
@@ -2833,6 +2834,8 @@ cv.addEventListener('pointerdown', e => {
   if (pl && S.sel !== 'water') {
     S.fruit += pl.fruitCount; note(pl.x, topY(pl) - 24, '+' + pl.fruitCount + ' fruit'); pl.fruitCount = 0; return;
   }
+  // a tap in the surface window takes you up there (with a tool picked, it still works from below)
+  if (p.strip && !S.sel && !S.possessed) { lookAt({ x: p.x, y: SURF, who: 'surface' }); S.focus.stay = true; }
   if (S.possessed) { drag = true; target = p; return; }
   if (S.sel === 'water') { pouring = true; return; }
   if (S.sel === 'feed') { const g = guardAt(p.x, p.y, p.strip ? 60 : 40); if (g) feed(g); return; }
@@ -2858,7 +2861,7 @@ cv.addEventListener('pointerdown', e => {
     S.guard = null;
     return;
   }
-  const own = S.plants.find(q => !q.dead && Math.abs(q.x - p.x) < 34 && p.y < SURF && p.y > topY(q) - 30);
+  const own = !p.strip && S.plants.find(q => !q.dead && Math.abs(q.x - p.x) < 34 && p.y < SURF && p.y > topY(q) - 30);
   if (own) { goToPlant(own); return; }
   if (!S.focus && !p.strip && p.y > SURF) { drag = true; target = p; }
 });
