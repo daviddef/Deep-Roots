@@ -126,16 +126,57 @@
 (() => {
 // ---------- world constants ----------
 const VW = 960, VH = 600;          // what you see
-const WW = 2400, WH = 1400;        // the whole garden
+const WW = 2400, WH0 = 1400;
+let WH = WH0;                       // the garden gets deeper as you dig: there is no bottom
 const SURF = 300;                  // soil surface (world y)
 const WT = 1000;                   // water table: the soil below this line is soaked
 const LAYERS = [
   { name: 'Topsoil', y0: SURF, y1: 560,  c0: [138, 90, 51], c1: [104, 66, 38], pod: 6,  hard: 1 },
   { name: 'Clay',    y0: 560,  y1: 900,  c0: [120, 80, 50], c1: [76, 50, 30],  pod: 10, hard: 2.2 },
   { name: 'Stone',   y0: 900,  y1: 1250, c0: [92, 86, 80],  c1: [56, 52, 48],  pod: 16, hard: 3.2 },
-  { name: 'Deep',    y0: 1250, y1: WH,   c0: [48, 40, 34],  c1: [24, 19, 15],  pod: 24, hard: 3.2 }
+  { name: 'Deep',    y0: 1250, y1: WH0,   c0: [48, 40, 34],  c1: [24, 19, 15],  pod: 24, hard: 3.2 }
 ];
-const layerAt = y => LAYERS.find(l => y >= l.y0 && y < l.y1) || LAYERS[LAYERS.length - 1];
+// below the first four layers, a new richer zone every 900, for ever
+const ZONES = [['Crystal caverns', [38, 52, 74], [20, 28, 46]], ['Fossil beds', [84, 70, 52], [44, 36, 26]], ['Amber seam', [112, 70, 24], [58, 34, 12]], ['Magma glow', [104, 36, 24], [52, 14, 12]], ['Starstone', [46, 28, 72], [18, 10, 34]]];
+function zone(i) {
+  const [n, c0, c1] = ZONES[i % ZONES.length];
+  return { name: n, y0: WH0 + i * 900, y1: WH0 + (i + 1) * 900, c0, c1, pod: 34 + 14 * i, hard: Math.min(4.8, 3.3 + 0.15 * i) };
+}
+const layerAt = y => y >= WH0 ? zone(Math.floor((y - WH0) / 900)) : LAYERS.find(l => y >= l.y0 && y < l.y1) || LAYERS[0];
+function visibleLayers(bottom) {
+  const out = LAYERS.slice();
+  for (let i = Math.max(0, Math.floor((S.cam.y - WH0) / 900)); WH0 + i * 900 < bottom; i++) out.push(zone(i));
+  return out;
+}
+function extendWorld() {
+  const y0 = WH, y1 = WH + 600;
+  WH = y1;
+  const near = [];
+  for (let i = 0; i < 6; i++) {
+    const c = { x: rnd(60, WW - 60), y: rnd(y0 + 50, y1 - 50), rx: rnd(50, 90), ry: rnd(28, 46) };
+    near.push(c); S.caves.push(c);
+  }
+  for (let i = 0, made = 0; i < 400 && made < 34; i++) {
+    const x = rnd(40, WW - 40), y = rnd(y0 + 20, y1 - 20), r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
+    if (S.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 16)) continue;
+    if (near.some(c => Math.abs(c.x - x) < c.rx + r && Math.abs(c.y - y) < c.ry + r)) continue;
+    S.rocks.push({ x, y, r, rot: rnd(0, 6) }); made++;
+  }
+  for (let i = 0; i < 24; i++) {
+    const x = rnd(30, WW - 30), y = rnd(y0, y1);
+    if (!S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
+  }
+  // the rarest thing in the game: the Cosmic Seed, only very far down
+  if (y0 >= 5000 && !S.cosmicOut) {
+    S.cosmicMiss++;
+    if (rand01() < 0.02 || S.cosmicMiss >= 30) {
+      const c = near[Math.floor(rand01() * near.length)];
+      S.treasures.push({ x: c.x, y: c.y, kind: 'cosmic', ph: 0 }); S.cosmicOut = true; S.cosmicMiss = 0;
+      announce('Something golden is glowing far below...');
+    }
+  }
+}
+const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(Math.floor(n));
 const SEASONS = [
   { n: 'Spring', rain: 1.4, loss: 1.0, grow: 1.2, pest: 1.0, fruit: 1.0, tint: 0 },
   { n: 'Summer', rain: 0.6, loss: 1.6, grow: 1.0, pest: 1.3, fruit: 1.0, tint: 0.3 },
@@ -143,11 +184,29 @@ const SEASONS = [
   { n: 'Winter', rain: 0.5, loss: 0.6, grow: 0.0, pest: 0.7, fruit: 0.5, tint: 0.8 }
 ];
 const UPG = {
-  drill:  { n: 'Drill roots',      c: 60, d: 'Rocks crumble quickly, even deep down' },
-  water:  { n: 'Thirsty roots', c: 80, d: 'Drink twice as much from the water table' },
-  sense:  { n: 'Keen sense',       c: 50, d: 'Find pods and treasure from further away' },
-  tough:  { n: 'Tougher roots',    c: 70, d: 'Roots hold more damage and heal faster' }
+  drill:   { n: 'Drill roots',     c: 60,  max: 4,  d: 'Rocks crumble faster' },
+  speed:   { n: 'Swift roots',     c: 60,  max: 5,  d: 'Dig faster' },
+  rich:    { n: 'Rich harvest',    c: 80,  max: 10, d: 'Pods and crystals are worth more' },
+  feeder:  { n: 'Nutrient roots',  c: 100, max: 10, d: 'Nutrients trickle in by themselves' },
+  pods:    { n: 'Pod bloom',       c: 60,  max: 5,  d: 'More pods appear' },
+  luck:    { n: 'Lucky digger',    c: 90,  max: 5,  d: 'Treasure appears more often' },
+  sense:   { n: 'Keen sense',      c: 50,  max: 5,  d: 'Grab pods from further away' },
+  tough:   { n: 'Tougher roots',   c: 70,  max: 5,  d: 'Roots hold more damage and heal faster' },
+  armour:  { n: 'Bitter roots',    c: 120, max: 3,  d: 'Termites take longer to chew through' },
+  water:   { n: 'Thirsty roots',   c: 80,  max: 5,  d: 'Drink more from the water table' },
+  wax:     { n: 'Waxy leaves',     c: 70,  max: 5,  d: 'Plants dry out more slowly' },
+  barrel:  { n: 'Rain barrel',     c: 60,  max: 5,  d: 'Watering tank fills faster and lasts longer' },
+  sun:     { n: 'Sun leaves',      c: 90,  max: 5,  d: 'Make sugar faster, so grow faster' },
+  orchard: { n: 'Orchard',         c: 90,  max: 5,  d: 'Fruit ripens faster' },
+  picker:  { n: 'Fruit picker',    c: 150, max: 1,  d: 'Fruit is collected for you' },
+  sap:     { n: 'Healing sap',     c: 90,  max: 5,  d: 'Stems heal over time' },
+  claws:   { n: 'Guard training',  c: 110, max: 5,  d: 'Guards hit harder' },
+  thrift:  { n: 'Happy to help',   c: 80,  max: 3,  d: 'Guards cost less to keep' },
+  swat:    { n: 'Heavy swat',      c: 50,  max: 5,  d: 'Your taps hit pests harder' },
+  spirit:  { n: 'Long possession', c: 60,  max: 5,  d: 'Control a guard for longer' }
 };
+const lv = k => (S && S.up[k]) || 0;
+const upCost = k => Math.round(UPG[k].c * Math.pow(1.8, lv(k)) / 5) * 5;
 const STICKERS = ['Trilobite', 'Ammonite', 'Snail shell', 'Ancient seed', 'Beetle in amber', 'Mole bone', 'Fern print', 'Worm cast', 'Dino tooth', 'Crystal geode'];
 const COST = { ladybug: 30, frog: 40, ant: 35, bird: 45, plant: 150 };
 const RANGE = { ladybug: 44, frog: 56, ant: 24, bird: 42 };
@@ -257,6 +316,7 @@ function saveAlbum() { try { localStorage.setItem('deeproots-album', JSON.string
 
 function fresh(o) {
   RF = o.mode === 'daily' ? mulberry(hashStr(dayKey())) : Math.random;
+  WH = WH0;
   const start = newPlant(WW / 2, o.type);
   const s = {
     mode: o.mode, t: 0, clock: 0, seasonIdx: 0, bossSpawned: [false, false, false], boss: null, hawk: null,
@@ -265,7 +325,7 @@ function fresh(o) {
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
     rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(WW / 2), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: WW / 2, y: SURF + 40 }, lastFree: { x: WW / 2, y: SURF + 40 }, stuckT: 0, tipNote: 0,
-    up: {}, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
+    up: {}, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
     cam: { x: WW / 2 - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
@@ -302,15 +362,14 @@ function genWorld(s) {
 function wet() { return S.trail.some(q => q.y > WT); }
 function spawnPod(anywhere) {
   for (let i = 0; i < 12; i++) {
-    const x = rnd(30, WW - 30), y = rnd(SURF + 40, WH - 30);
-    if (!anywhere && Math.abs(y - (S.tip.y)) > 900) continue;
+    const x = rnd(30, WW - 30), y = anywhere ? rnd(SURF + 40, WH - 30) : rnd(Math.max(SURF + 40, S.tip.y - 900), Math.min(WH - 30, S.tip.y + 900));
     if (S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) continue;
     S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
     return;
   }
 }
 function spawnTreasure() {
-  const deepCaves = S.caves.filter(c => c.y > 900);
+  const deepCaves = S.caves.filter(c => c.y > 900 && Math.abs(c.y - S.tip.y) < 1400);
   if (!deepCaves.length) return;
   const c = deepCaves[Math.floor(rand01() * deepCaves.length)];
   const roll = rand01();
@@ -500,7 +559,7 @@ function updateTermites(dt) {
     else {
       m.chew += dt;
       if (rand01() < 0.25) burst(m.x, m.y, '#c99a68', 1);
-      if (m.chew >= 4) { severRoots(m.target.x, m.target.y); m.dead = true; }
+      if (m.chew >= 4 + 3 * lv('armour')) { severRoots(m.target.x, m.target.y); m.dead = true; }
     }
   }
 }
@@ -599,13 +658,13 @@ function update(dt) {
     if (R.left <= 0) { R.on = false; R.next = rnd(25, 40) / SM.rain; }
   }
   S.wet = clamp(S.wet + (R.on ? 0.5 : -0.06) * dt, 0, 1);
-  if (R.on) S.tank = Math.min(100, S.tank + 7 * dt);
+  if (R.on) S.tank = Math.min(100, S.tank + 7 * (1 + 0.5 * lv('barrel')) * dt);
 
   // ----- hydration: each plant loses water, drinks from the shared roots, and water spreads between neighbours -----
-  const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * (wet() ? (S.up.water ? 3 : 2) : 1) * dt;
+  const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * (wet() ? 2 + lv('water') : 1) * dt;
   for (const p of S.plants) {
     if (p.dead) continue;
-    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss;
+    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss * (1 - 0.12 * lv('wax'));
     p.hyd = clamp(p.hyd - loss + drink + (R.on ? 12 * dt : 0), 0, 100);
   }
   const live = livePlants().sort((a, b) => a.x - b.x);
@@ -615,7 +674,7 @@ function update(dt) {
     a.hyd -= df; b.hyd += df;
   }
   if (pouring && S.sel === 'water' && S.tank > 0 && mouse) {
-    S.tank = Math.max(0, S.tank - 14 * dt);
+    S.tank = Math.max(0, S.tank - 14 / (1 + 0.25 * lv('barrel')) * dt);
     const p = nearestLivePlant(mouse.x);
     if (p) {
       p.hyd = Math.min(100, p.hyd + 22 * dt);
@@ -633,7 +692,7 @@ function update(dt) {
     if (p.dead) continue;
     const sunF = 0.15 + 0.85 * L;
     const hydF = 0.25 + 0.75 * clamp(p.hyd / 50, 0, 1);
-    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * SM.grow;
+    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * SM.grow * (1 + 0.2 * lv('sun'));
     p.sugar = Math.min(120, p.sugar + rate * dt);
     if (p.sugar >= 22 && p.stemH < 200 && p.hyd >= 30 && SM.grow > 0) {
       p.stemH = Math.min(200, p.stemH + 6); p.sugar -= 22;
@@ -641,9 +700,11 @@ function update(dt) {
       burst(p.x, SURF - p.stemH, '#b8f58a', 8);
     }
     if (p.hyd < 6) p.stemHp -= 1.2 * dt;
+    if (lv('sap')) p.stemHp = Math.min(100, p.stemHp + 0.4 * lv('sap') * dt);
     if (p.sugar > 25 && p.stemHp < 100) { p.stemHp = Math.min(100, p.stemHp + 0.6 * dt); p.sugar -= 0.5 * dt; }
     if (p.stemH >= 110 && SM.grow > 0) {
-      p.fruitT += dt * TYPES[p.type].fruit * SM.fruit * (p.stemH / 200);
+      p.fruitT += dt * TYPES[p.type].fruit * SM.fruit * (p.stemH / 200) * (1 + 0.25 * lv('orchard'));
+      if (lv('picker') && p.fruitCount) { S.fruit += p.fruitCount; p.fruitCount = 0; }
       if (p.fruitT >= 40 && p.fruitCount < 3) { p.fruitT = 0; p.fruitCount++; note(p.x, SURF - p.stemH - 30, 'Fruit ready!'); }
     }
     p.regenT -= dt;
@@ -657,7 +718,8 @@ function update(dt) {
   if (!livePlants().length) return endGame(false, 'Every plant has wilted.');
 
   // ----- nutrient upkeep for guards -----
-  S.nut = Math.max(0, S.nut - S.defs.length * 0.12 * dt);
+  S.nut = Math.max(0, S.nut - S.defs.length * 0.12 * (1 - 0.25 * lv('thrift')) * dt);
+  S.nut += 0.5 * lv('feeder') * dt;
   const weakNow = S.nut <= 0;
   for (const d of S.defs) d.weak = weakNow;
 
@@ -666,7 +728,7 @@ function update(dt) {
   const busy = !!S.possessed; // your input drives the guard while possessing
   const dx = busy ? 0 : (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const dy = busy ? 0 : (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
-  const sp = 165;
+  const sp = 165 * (1 + 0.15 * lv('speed'));
   const pushing = !busy && !!(dx || dy || (drag && target));
   if (dx || dy) { const m = Math.hypot(dx, dy); S.tip.x += dx / m * sp * dt; S.tip.y += dy / m * sp * dt; }
   else if (!busy && drag && target) {
@@ -690,7 +752,8 @@ function update(dt) {
   else S.lastFree = { x: S.tip.x, y: S.tip.y };
   const moved = Math.hypot(S.tip.x - prevX, S.tip.y - prevY);
   if (pushing && moved < 0.5) S.stuckT += dt; else S.stuckT = 0;
-  const need = S.up.drill ? 1.2 : 1.2 * layerAt(S.tip.y).hard;
+  const need = lv('drill') ? 1.2 / Math.pow(1.8, lv('drill') - 1) : 1.2 * layerAt(S.tip.y).hard;
+  while (S.tip.y > WH - 700) extendWorld();
   if (S.stuckT > need) {
     S.stuckT = 0;
     const near = S.rocks.filter(r => Math.hypot(r.x - S.tip.x, r.y - S.tip.y) < r.r + 16);
@@ -704,17 +767,21 @@ function update(dt) {
   S.tipNote += dt;
 
   // ----- pods and treasure -----
-  const sense = S.up.sense ? 12 : 0;
+  const sense = 12 * lv('sense');
   S.tPod -= dt;
-  if (S.tPod <= 0) { if (S.pods.length < 140) spawnPod(false); S.tPod = 1.2; }
+  if (S.tPod <= 0) {
+    S.pods = S.pods.filter(q => Math.abs(q.y - S.tip.y) < 1600);
+    if (S.pods.length < 140 + 20 * lv('pods')) spawnPod(false);
+    S.tPod = 1.2 / (1 + 0.3 * lv('pods'));
+  }
   for (let i = S.pods.length - 1; i >= 0; i--) {
     const p = S.pods[i];
     if (Math.hypot(p.x - S.tip.x, p.y - S.tip.y) < 18 + sense) {
-      S.nut += p.v; burst(p.x, p.y, '#ffc64d', 12); note(p.x, p.y - 8, '+' + p.v); S.pods.splice(i, 1);
+      const v = Math.round(p.v * (1 + 0.25 * lv('rich'))); S.nut += v; burst(p.x, p.y, '#ffc64d', 12); note(p.x, p.y - 8, '+' + v); S.pods.splice(i, 1);
     }
   }
   S.tTreas -= dt;
-  if (S.tTreas <= 0) { if (S.treasures.length < 6) spawnTreasure(); S.tTreas = 25; }
+  if (S.tTreas <= 0) { S.treasures = S.treasures.filter(t => t.kind === 'cosmic' || Math.abs(t.y - S.tip.y) < 1600); if (S.treasures.length < 6) spawnTreasure(); S.tTreas = 25 / (1 + 0.35 * lv('luck')); }
   for (let i = S.treasures.length - 1; i >= 0; i--) {
     const t = S.treasures[i];
     if (Math.hypot(t.x - S.tip.x, t.y - S.tip.y) < 22 + sense) { S.treasures.splice(i, 1); findTreasure(t); }
@@ -882,7 +949,7 @@ function update(dt) {
   if (S.boss && S.boss === S.hawk && !S.hawk) bossDefeated();
   if (S.boss && !S.cats.includes(S.boss) && !S.moles.includes(S.boss) && S.boss !== S.hawk && !S.boss.dead) bossDefeated();
   S.rootHp = clamp(S.rootHp, 0, S.rootMax);
-  if (S.rootHp > 0 && S.rootHp < S.rootMax) S.rootHp = Math.min(S.rootMax, S.rootHp + (S.up.tough ? 0.8 : 0.5) * dt);
+  if (S.rootHp > 0 && S.rootHp < S.rootMax) S.rootHp = Math.min(S.rootMax, S.rootHp + (0.5 + 0.3 * lv('tough')) * dt);
 
   // ----- effects -----
   for (const p of S.fx) { p.vy += 260 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
@@ -909,7 +976,11 @@ function bossDefeated() {
   addSticker();
 }
 function findTreasure(t) {
-  if (t.kind === 'crystal') { S.nut += 40; burst(t.x, t.y, '#9ef5ff', 18); note(t.x, t.y - 10, '+40 crystal'); }
+  if (t.kind === 'cosmic') {
+    S.nut += 1e9; S.cosmicOut = false; burst(t.x, t.y, '#ffe27a', 60); note(t.x, t.y - 10, '+1,000,000,000!');
+    announce('THE COSMIC SEED! One billion nutrients!');
+  }
+  else if (t.kind === 'crystal') { const v = Math.round(40 * (1 + 0.25 * lv('rich'))); S.nut += v; burst(t.x, t.y, '#9ef5ff', 18); note(t.x, t.y - 10, `+${v} crystal`); }
   else if (t.kind === 'seed') {
     const next = SEED_ORDER.find(k => !S.unlocked[k]);
     if (next) { S.unlocked[next] = true; TYPES[next].unlock = true; note(t.x, t.y - 10, TYPES[next].name + ' seed found!'); }
@@ -929,7 +1000,7 @@ function addSticker() {
 function updateGuard(d, dt, SM) {
   d.cd = Math.max(0, d.cd - dt); d.atk = Math.max(0, d.atk - dt);
   d.happy = Math.max(0, d.happy - 0.4 * dt); d.lvl = 1 + Math.floor(d.happy / 50);
-  const dm = 1 + 0.25 * (d.lvl - 1), wk = d.weak ? 0.5 : 1;
+  const dm = (1 + 0.25 * (d.lvl - 1)) * (1 + 0.2 * lv('claws')), wk = d.weak ? 0.5 : 1;
   if (d.orderT && (!alive(d.orderT) || d.orderLeft <= 0)) d.orderT = null;
   if (d.orderT) d.orderLeft -= dt;
   const manual = d === S.possessed;
@@ -1211,19 +1282,19 @@ function drawGround(L) {
   }
 }
 function drawUnderground(L) {
-  const x0 = S.cam.x - 40, w = VW + 80;
-  for (const l of LAYERS) {
+  const x0 = S.cam.x - 40, w = VW + 80, bottom = S.cam.y + VH + 40;
+  for (const l of visibleLayers(bottom)) {
     const g = ctx.createLinearGradient(0, l.y0, 0, l.y1);
     g.addColorStop(0, css(l.c0)); g.addColorStop(1, css(l.c1));
     ctx.fillStyle = g; ctx.fillRect(x0, l.y0, w, l.y1 - l.y0);
   }
   if (!soilPat) soilPat = ctx.createPattern(tileC, 'repeat');
   ctx.globalAlpha = 0.55; ctx.fillStyle = soilPat;
-  ctx.fillRect(x0, SURF + 10, w, WH - SURF - 10);
+  if (bottom > SURF + 10) ctx.fillRect(x0, SURF + 10, w, bottom - SURF - 10);
   ctx.globalAlpha = 1;
   // strata lines
   ctx.strokeStyle = 'rgba(30,16,8,.45)'; ctx.lineWidth = 2;
-  for (const y of [560, 900, 1250]) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke(); }
+  for (const { y0: y } of visibleLayers(S.cam.y + VH + 40).slice(1)) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); ctx.stroke(); }
   // hairline roots and cracks in the soil
   ctx.strokeStyle = 'rgba(235,200,160,.09)'; ctx.lineWidth = 1.2;
   for (let i = 0; i < 40; i++) {
@@ -1231,13 +1302,9 @@ function drawUnderground(L) {
     if (bx < x0 || bx > x0 + w) continue;
     ctx.beginPath(); ctx.moveTo(bx, SURF + 14); ctx.lineTo(bx + ((i * 13) % 20) - 10, SURF + 80 + (i % 5) * 40); ctx.stroke();
   }
-  // a faint glow from deep down so depth feels like it matters
-  const dg = ctx.createLinearGradient(0, 1300, 0, WH);
-  dg.addColorStop(0, 'rgba(0,0,0,0)'); dg.addColorStop(1, 'rgba(80,40,120,.25)');
-  ctx.fillStyle = dg; ctx.fillRect(x0, 1300, w, WH - 1300);
   // layer names
   ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'left';
-  for (const l of LAYERS) {
+  for (const l of visibleLayers(S.cam.y + VH + 40)) {
     if (l.y0 + 40 < S.cam.y || l.y0 > S.cam.y + VH) continue;
     ctx.fillStyle = 'rgba(255,240,210,.28)';
     ctx.fillText(l.name, S.cam.x + 14, l.y0 + 22);
@@ -1250,7 +1317,7 @@ function drawWaterTable() {
   const surf = x => WT + Math.sin(x * 0.02 + S.t * 1.2) * 3 + Math.sin(x * 0.05 - S.t) * 1.5;
   ctx.beginPath(); ctx.moveTo(x0, surf(x0));
   for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
-  ctx.lineTo(x1, WH); ctx.lineTo(x0, WH); ctx.closePath();
+  ctx.lineTo(x1, S.cam.y + VH + 40); ctx.lineTo(x0, S.cam.y + VH + 40); ctx.closePath();
   ctx.fillStyle = 'rgba(45,130,200,.28)'; ctx.fill();
   ctx.beginPath(); ctx.moveTo(x0, surf(x0));
   for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
@@ -1300,7 +1367,14 @@ function drawPod(p) {
 function drawTreasure(t) {
   const bob = Math.sin(S.t * 2 + t.ph) * 2;
   const y = t.y + bob;
-  if (t.kind === 'crystal') {
+  if (t.kind === 'cosmic') {
+    const g = ctx.createRadialGradient(t.x, y, 4, t.x, y, 60);
+    g.addColorStop(0, 'rgba(255,226,122,.95)'); g.addColorStop(1, 'rgba(255,226,122,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(t.x, y, 60, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff6cc'; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + S.t, r = i % 2 ? 7 : 18; ctx.lineTo(t.x + Math.cos(a) * r, y + Math.sin(a) * r); }
+    ctx.closePath(); ctx.fill();
+  } else if (t.kind === 'crystal') {
     ctx.fillStyle = 'rgba(158,245,255,.4)'; ctx.beginPath(); ctx.arc(t.x, y, 20, 0, 7); ctx.fill();
     ctx.fillStyle = '#9ef5ff'; ctx.beginPath(); ctx.moveTo(t.x, y - 12); ctx.lineTo(t.x + 9, y); ctx.lineTo(t.x, y + 12); ctx.lineTo(t.x - 9, y); ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.moveTo(t.x, y - 12); ctx.lineTo(t.x + 3, y - 3); ctx.lineTo(t.x - 3, y - 3); ctx.closePath(); ctx.fill();
@@ -1318,6 +1392,7 @@ function tunnelPath(pts) {
   ctx.beginPath();
   let prev = null;
   for (const p of pts) {
+    if (p.y < S.cam.y - 80 || p.y > S.cam.y + VH + 80) { prev = null; continue; }
     if (p.par) { if (p.par !== prev) ctx.moveTo(p.par.x, p.par.y); ctx.lineTo(p.x, p.y); }
     else { ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.01, p.y); }
     prev = p;
@@ -1739,7 +1814,7 @@ function drawHUD() {
   ctx.fillText('HEIGHT', 26, 34); ctx.fillText('NUTRIENTS', 150, 34);
   ctx.fillStyle = '#ffe9a8'; ctx.font = '800 22px system-ui, sans-serif';
   ctx.fillText(`${tall ? Math.floor(tall.stemH / 2) : 0} cm`, 26, 58);
-  ctx.fillText(`${Math.floor(S.nut)}`, 150, 58);
+  ctx.fillText(fmt(S.nut), 150, 58);
   const row = (label, y, f, c1, c2) => {
     ctx.fillStyle = '#e9e3cf'; ctx.font = '600 12px system-ui, sans-serif'; ctx.fillText(label, 26, y + 8);
     hudBar(92, y, 170, 8, f, c1, c2);
@@ -1799,6 +1874,14 @@ function drawHUD() {
     ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-8, -11); ctx.lineTo(-8, 11); ctx.closePath(); ctx.fill(); ctx.restore();
   }
   ctx.save(); ctx.translate(0, top);
+  for (const t of S.treasures) {
+    if (t.kind !== 'cosmic') continue;
+    const px = t.x - S.cam.x, py = t.y - S.cam.y;
+    if (px >= 0 && px <= VW && py >= 0 && py <= VH) continue;
+    const ax = clamp(px, 26, VW - 26), ay = clamp(py, 150, VH - 74) - top, a = Math.atan2(py - ay - top, px - ax);
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.fillStyle = '#ffe27a';
+    ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-9, -12); ctx.lineTo(-9, 12); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
   // banner
   if (S.banner) {
     ctx.font = '700 15px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -1872,6 +1955,70 @@ function render() {
 
 const clouds = Array.from({ length: 14 }, (_, i) => ({ x: (i / 14) * WW + rnd(-40, 40), y: rnd(36, 110), s: rnd(0.7, 1.4), sp: rnd(4, 9) }));
 
+// ---------- space: what happens when a plant grows as tall as it can ----------
+function startSpace(reward) {
+  const t = tallestPlant();
+  S.space = { t: 0, type: t ? t.type : 'sprout', reward };
+  if (reward) { S.spaceSeen = true; S.nut += 5000; }
+  drag = false; target = null; pouring = false;
+}
+function closeSpace() { if (S && S.space && S.space.t > 2) S.space = null; }
+function drawSpace() {
+  const t = S.space.t, k = clamp(t / 9, 0, 1), z = k * k * (3 - 2 * k);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = css(mixc([120, 190, 235], [4, 6, 20], clamp(z * 1.4, 0, 1))); ctx.fillRect(0, 0, VW, VH);
+  for (let i = 0; i < 220; i++) {
+    ctx.fillStyle = `rgba(255,255,240,${clamp(z * 1.6 - 0.5, 0, 1) * (0.5 + 0.5 * Math.sin(t * 2 + i))})`;
+    ctx.fillRect((i * 397) % VW, (i * 233) % VH, 1 + i % 2, 1 + i % 2);
+  }
+  // the ground curves away into a whole planet
+  const R = 6000 * Math.pow(150 / 6000, z), top = lerp(VH - 100, VH - 250, z), cy = top + R, cx = VW / 2;
+  const halo = ctx.createRadialGradient(cx, cy, R, cx, cy, R + 40);
+  halo.addColorStop(0, `rgba(130,200,255,${0.6 * z})`); halo.addColorStop(1, 'rgba(130,200,255,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R + 40, 0, 7); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  ctx.fillStyle = css(mixc([96, 170, 70], [44, 112, 196], z)); ctx.fillRect(0, top - 5, VW, VH);
+  ctx.fillStyle = '#5aa84a';
+  for (const [dx, dy, r] of [[0, 0.12, 0.42], [-0.55, 0.7, 0.3], [0.6, 0.55, 0.36], [0.1, 1.35, 0.4]]) {
+    ctx.beginPath(); ctx.ellipse(cx + dx * R, top + dy * R, r * R, r * R * 0.6, dx, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  // moon and a ringed planet
+  const far = clamp((z - 0.6) * 2.5, 0, 1);
+  ctx.globalAlpha = far;
+  ctx.fillStyle = '#e4e6ee'; ctx.beginPath(); ctx.arc(780, 190, 42, 0, 7); ctx.fill();
+  ctx.fillStyle = '#c3c7d4'; for (const [x, y, r] of [[768, 178, 9], [795, 200, 12], [776, 208, 5]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#d9a866'; ctx.beginPath(); ctx.arc(170, 220, 30, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#f0d9a8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(170, 220, 56, 13, -0.3, 0, 7); ctx.stroke();
+  ctx.globalAlpha = 1;
+  // clouds rush past on the way up
+  ctx.globalAlpha = clamp(1 - z * 1.7, 0, 1);
+  for (let i = 0; i < 9; i++) drawCloud((i * 233) % VW, ((i * 97 + t * 170) % (VH + 80)) - 40, 0.8 + (i % 3) * 0.3, 0.9);
+  ctx.globalAlpha = 1;
+  // the stem, from the soil all the way up
+  const tip = lerp(VH - 250, 140, clamp(t / 7, 0, 1));
+  const xAt = u => cx + Math.sin(u * 9 + t) * 14 * u;
+  const yAt = u => lerp(top + 4, tip, u);
+  ctx.strokeStyle = '#4f9a3a'; ctx.lineCap = 'round'; ctx.lineWidth = lerp(16, 8, z);
+  ctx.beginPath(); for (let u = 0; u <= 1.001; u += 0.04) ctx.lineTo(xAt(u), yAt(u)); ctx.stroke();
+  for (let i = 1; i < 10; i++) {
+    const u = i / 10, side = i % 2 ? 1 : -1;
+    ctx.fillStyle = i % 2 ? '#74c24f' : '#5fae40';
+    ctx.beginPath(); ctx.ellipse(xAt(u) + side * 20, yAt(u) - 6, 22 - i, 8 - i * 0.3, side * -0.4, 0, 7); ctx.fill();
+  }
+  const hx = xAt(1), hy = yAt(1), sun = S.space.type === 'sunflower';
+  ctx.fillStyle = sun ? '#ffd23f' : '#9fe66a';
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + t * 0.4; ctx.beginPath(); ctx.ellipse(hx + Math.cos(a) * 17, hy + Math.sin(a) * 17, 14, 7, a, 0, 7); ctx.fill(); }
+  ctx.fillStyle = sun ? '#6b4320' : '#fff6b0'; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, 7); ctx.fill();
+  if (t > 6) {
+    ctx.textAlign = 'center'; ctx.globalAlpha = clamp(t - 6, 0, 1);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = '800 34px system-ui, sans-serif'; ctx.fillText('Your plant reached space!', cx, 52);
+    ctx.fillStyle = '#fff'; ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText((S.space.reward ? '+5,000 nutrients. ' : '') + 'Tap to go back to your garden', cx, 86);
+    ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  }
+}
+
 // ---------- camera ----------
 function updateCamera(dt) {
   let tx, ty;
@@ -1893,9 +2040,10 @@ function frame(now) {
   if (!running) return;
   const dt = Math.min(0.05, (now - lastT) / 1000 || 0);
   lastT = now;
-  if (S && !S.over && !S.paused) { update(dt); updateCamera(dt); }
+  if (S && S.space && !S.paused) S.space.t += dt;
+  else if (S && !S.over && !S.paused) { update(dt); updateCamera(dt); if (!S.spaceSeen && !S.over && S.plants.some(p => !p.dead && p.stemH >= 200)) startSpace(true); }
   else if (S && !S.over) { updateCamera(dt); }
-  if (S) render();
+  if (S) { if (S.space) drawSpace(); else render(); }
   requestAnimationFrame(frame);
 }
 
@@ -1952,13 +2100,15 @@ function openPanel(kind) {
   S.paused = true;
   pan.classList.remove('hide');
   if (kind === 'up') {
-    let h = `<h2>Upgrades</h2><p>Nutrients: ${Math.floor(S.nut)}</p>`;
+    const keep = panc.scrollTop;
+    let h = `<h2>Upgrades</h2><p>Nutrients: ${fmt(S.nut)}</p>`;
     for (const k of Object.keys(UPG)) {
-      const u = UPG[k], owned = !!S.up[k];
-      h += `<div class="row"><div>${u.n}<small>${u.d}</small></div><button class="btn" ${owned ? 'disabled' : ''} data-up="${k}">${owned ? 'Owned' : u.c + ' nutrients'}</button></div>`;
+      const u = UPG[k], l = lv(k), full = l >= u.max;
+      h += `<div class="row"><div>${u.n} <b>${l}/${u.max}</b><small>${u.d}</small></div><button class="btn" ${full || S.nut < upCost(k) ? 'disabled' : ''} data-up="${k}">${full ? 'Max' : fmt(upCost(k))}</button></div>`;
     }
     h += `<button class="btn ghost" data-close>Close</button>`;
     panc.innerHTML = h;
+    panc.scrollTop = keep;
   } else {
     let h = `<h2>Sticker album</h2><p>${SAVE.album.length} of ${STICKERS.length} collected. Find fossils deep in caves, and beat bosses.</p><div>`;
     for (const s of STICKERS) {
@@ -1973,12 +2123,12 @@ function openPanel(kind) {
 }
 function closePanel() { pan.classList.add('hide'); if (S) S.paused = false; }
 function buyUpgrade(k, kind) {
-  const u = UPG[k];
-  if (S.up[k]) return;
-  if (S.nut < u.c) { note(S.tip.x, S.tip.y - 20, `Need ${u.c} nutrients`); return; }
-  S.nut -= u.c; S.up[k] = true;
-  if (k === 'tough') S.rootMax = 150;
-  announce(u.n + ' bought');
+  const u = UPG[k], cost = upCost(k);
+  if (lv(k) >= u.max) return;
+  if (S.nut < cost) { note(S.tip.x, S.tip.y - 20, `Need ${fmt(cost)} nutrients`); return; }
+  S.nut -= cost; S.up[k] = lv(k) + 1;
+  if (k === 'tough') { S.rootMax = 100 + 50 * lv('tough'); }
+  announce(`${u.n} level ${lv(k)}`);
   openPanel(kind);
 }
 
@@ -2027,12 +2177,17 @@ function togglePossess() {
   if (!S || S.over) return;
   if (!S.guard) { note(S.tip.x, S.tip.y - 30, 'Tap a guard first, then Possess'); return; }
   if (S.possessed === S.guard) { S.possessed = null; return; }
-  S.possessed = S.guard; S.possT = 12; S.guard = null;
-  announce('Possessed for 12 seconds: drag or use arrows');
+  S.possessed = S.guard; S.possT = 12 + 4 * lv('spirit'); S.guard = null;
+  announce(`Possessed for ${S.possT} seconds: drag or use arrows`);
 }
-function viewPlant() { if (S) S.viewT = 2.5; }
+function viewPlant() {
+  if (!S) return;
+  const t = tallestPlant();
+  if (t && t.stemH >= 200) startSpace(false); else S.viewT = 2.5;
+}
 
 cv.addEventListener('pointerdown', e => {
+  if (S && S.space) { closeSpace(); return; }
   if (!S || S.over || S.paused) return;
   const p = toWorld(e); mouse = p;
   cv.setPointerCapture(e.pointerId);
@@ -2066,7 +2221,7 @@ cv.addEventListener('pointerdown', e => {
   if (pest) {
     if (S.swatCd <= 0) {
       S.swatCd = 0.35;
-      if (pest.kind === 'grub') pest.p.dead = true; else pest.p.hp -= 10;
+      if (pest.kind === 'grub') pest.p.dead = true; else pest.p.hp -= 10 + 6 * lv('swat');
       burst(pest.p.x, pest.p.y, '#fff1c8', 8);
     }
     sendGuard(pest);
@@ -2132,6 +2287,7 @@ setInterval(refreshBar, 200);
 const KEYMAP = { '1': 'ladybug', '2': 'frog', '3': 'ant', '4': 'bird', '5': 'water', '6': 'feed' };
 addEventListener('keydown', e => {
   if (!S) return;
+  if (S.space) { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') closeSpace(); e.preventDefault(); return; }
   if (e.key.startsWith('Arrow')) { keys[e.key] = true; e.preventDefault(); }
   if (e.key === ' ' && S.possessed && S.possessed.type === 'frog' && !S.possessed.leap) {
     const f = S.possessed;
