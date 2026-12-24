@@ -12,7 +12,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="claude:search" content="A two-world garden game where plants grow above a wide scrolling garden while their roots dig through layers of soil, clay, stone and a river below. Steer the root tip to collect pods and treasure, pour water on wilting plants, grow several plants and pick fruit, and defend the garden with frogs, ladybugs, ants and birds against caterpillars, aphids, grasshoppers and moles. Seasons bring bosses, sky power-ups and the chance to possess a guard. Drawn scenes with a day and night cycle. Similar to tower defence and root-digging games.">
+<meta name="claude:search" content="A two-world garden game where plants grow above a wide scrolling garden while their roots dig through layers of soil, clay, stone and the water table below. Steer the root tip to collect pods and treasure, pour water on wilting plants, grow several plants and pick fruit, and defend the garden with frogs, ladybugs, ants and birds against caterpillars, aphids, grasshoppers and moles. Seasons bring bosses, sky power-ups and the chance to possess a guard. Drawn scenes with a day and night cycle. Similar to tower defence and root-digging games.">
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -128,7 +128,7 @@
 const VW = 960, VH = 600;          // what you see
 const WW = 2400, WH = 1400;        // the whole garden
 const SURF = 300;                  // soil surface (world y)
-const RIV = { y0: 1000, y1: 1058 };// the river runs across the whole garden
+const WT = 1000;                   // water table: the soil below this line is soaked
 const LAYERS = [
   { name: 'Topsoil', y0: SURF, y1: 560,  c0: [138, 90, 51], c1: [104, 66, 38], pod: 6,  hard: 1 },
   { name: 'Clay',    y0: 560,  y1: 900,  c0: [120, 80, 50], c1: [76, 50, 30],  pod: 10, hard: 2.2 },
@@ -144,7 +144,7 @@ const SEASONS = [
 ];
 const UPG = {
   drill:  { n: 'Drill roots',      c: 60, d: 'Rocks crumble quickly, even deep down' },
-  water:  { n: 'Waterproof roots', c: 80, d: 'Your roots can cross the river' },
+  water:  { n: 'Thirsty roots', c: 80, d: 'Drink twice as much from the water table' },
   sense:  { n: 'Keen sense',       c: 50, d: 'Find pods and treasure from further away' },
   tough:  { n: 'Tougher roots',    c: 70, d: 'Roots hold more damage and heal faster' }
 };
@@ -281,7 +281,7 @@ function genWorld(s) {
   // caves first, so treasure can sit inside them
   for (let i = 0; i < 18; i++) {
     const y = rnd(SURF + 300, WH - 120), x = rnd(60, WW - 60);
-    if (Math.abs(y - RIV.y0) < 110) continue;
+    if (Math.abs(y - WT) < 40) continue;
     s.caves.push({ x, y, rx: rnd(50, 90), ry: rnd(28, 46) });
   }
   // rocks, harder the deeper they sit
@@ -289,7 +289,7 @@ function genWorld(s) {
   while (s.rocks.length < 90 && guard++ < 1200) {
     const x = rnd(40, WW - 40), y = rnd(SURF + 60, WH - 30);
     if (Math.abs(x - WW / 2) < 70 && y < SURF + 150) continue;
-    if (y > RIV.y0 - 30 && y < RIV.y1 + 30) continue;
+    if (Math.abs(y - WT) < 30) continue;
     const r = 14 + layerAt(y).hard * 5 + rnd(0, 10);
     if (s.rocks.some(o => Math.hypot(o.x - x, o.y - y) < o.r + r + 16)) continue;
     if (s.caves.some(c => Math.abs(c.x - x) < c.rx + r && Math.abs(c.y - y) < c.ry + r)) continue;
@@ -298,11 +298,11 @@ function genWorld(s) {
   for (let i = 0; i < 90; i++) spawnPod(true);
   for (let i = 0; i < 5; i++) spawnTreasure();
 }
-function inRiver(y) { return y > RIV.y0 - 6 && y < RIV.y1 + 6; }
+// true when a living root reaches the water table (severed roots are already gone from the trail)
+function wet() { return S.trail.some(q => q.y > WT); }
 function spawnPod(anywhere) {
   for (let i = 0; i < 12; i++) {
     const x = rnd(30, WW - 30), y = rnd(SURF + 40, WH - 30);
-    if (inRiver(y)) continue;
     if (!anywhere && Math.abs(y - (S.tip.y)) > 900) continue;
     if (S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) continue;
     S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
@@ -397,7 +397,7 @@ function spawnAphid() {
 }
 function spawnGrub() {
   const y = rnd(SURF + 60, WH - 40);
-  if (inRiver(y)) return;
+  if (y > WT) return;
   S.grubs.push({ x: rnd(40, WW - 40), y, vx: (rand01() < 0.5 ? -1 : 1) * rnd(10, 22), ph: rand01() * 6, dead: false, kind: 'grub' });
 }
 function spawnMole() {
@@ -602,7 +602,7 @@ function update(dt) {
   if (R.on) S.tank = Math.min(100, S.tank + 7 * dt);
 
   // ----- hydration: each plant loses water, drinks from the shared roots, and water spreads between neighbours -----
-  const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * dt;
+  const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * (wet() ? (S.up.water ? 3 : 2) : 1) * dt;
   for (const p of S.plants) {
     if (p.dead) continue;
     const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss;
@@ -676,10 +676,6 @@ function update(dt) {
   for (let pass = 0; pass < 3; pass++) {
     S.tip.x = clamp(S.tip.x, 8, WW - 8);
     S.tip.y = clamp(S.tip.y, SURF + 12, WH - 8);
-    if (!S.up.water && inRiver(S.tip.y)) {
-      const toTop = S.tip.y - (RIV.y0 - 6), toBot = (RIV.y1 + 6) - S.tip.y;
-      S.tip.y = toTop < toBot ? RIV.y0 - 6 : RIV.y1 + 6;
-    }
     for (const r of S.rocks) {
       const ddx = S.tip.x - r.x, ddy = S.tip.y - r.y, d = Math.hypot(ddx, ddy), min = r.r + 6;
       if (d < min) {
@@ -690,7 +686,7 @@ function update(dt) {
   }
   S.tip.x = clamp(S.tip.x, 8, WW - 8);
   S.tip.y = clamp(S.tip.y, SURF + 12, WH - 8);
-  if (rockAt(S.tip.x, S.tip.y) || (!S.up.water && inRiver(S.tip.y))) { S.tip.x = S.lastFree.x; S.tip.y = S.lastFree.y; }
+  if (rockAt(S.tip.x, S.tip.y)) { S.tip.x = S.lastFree.x; S.tip.y = S.lastFree.y; }
   else S.lastFree = { x: S.tip.x, y: S.tip.y };
   const moved = Math.hypot(S.tip.x - prevX, S.tip.y - prevY);
   if (pushing && moved < 0.5) S.stuckT += dt; else S.stuckT = 0;
@@ -847,7 +843,7 @@ function update(dt) {
     const sp2 = m.boss ? 30 : 38;
     if (d > 8) {
       const nx = m.x + ex / d * sp2 * dt, ny = m.y + ey / d * sp2 * dt;
-      if (!inRiver(ny)) { m.x = nx; m.y = ny; }
+      if (ny < WT) { m.x = nx; m.y = ny; }
     } else {
       S.rootHp -= (m.boss ? 4 : 2) * dt; if (rand01() < 0.3) burst(m.x, m.y, '#8a5a33', 2);
     }
@@ -1205,25 +1201,20 @@ function drawUnderground(L) {
   }
   ctx.textAlign = 'left';
 }
-function drawRiver() {
+function drawWaterTable() {
+  if (S.cam.y + VH < WT) return;
   const x0 = S.cam.x - 40, x1 = S.cam.x + VW + 40;
-  const g = ctx.createLinearGradient(0, RIV.y0, 0, RIV.y1);
-  g.addColorStop(0, '#2a7fc0'); g.addColorStop(1, '#16466e');
-  ctx.beginPath(); ctx.moveTo(x0, RIV.y0);
-  for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, RIV.y0 + Math.sin(x * 0.02 + S.t * 1.5) * 3 + Math.sin(x * 0.05 - S.t) * 1.5);
-  ctx.lineTo(x1, RIV.y1); ctx.lineTo(x0, RIV.y1); ctx.closePath();
-  ctx.fillStyle = g; ctx.fill();
-  // flowing ripples
-  ctx.strokeStyle = 'rgba(190,230,255,.35)'; ctx.lineWidth = 1.5;
-  for (let i = 0; i < 60; i++) {
-    const x = ((i * 131 + S.t * 40) % (WW)) ;
-    if (x < x0 || x > x1) continue;
-    const y = RIV.y0 + 12 + (i * 17) % 34;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 14, y); ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(255,255,255,.7)';
+  const surf = x => WT + Math.sin(x * 0.02 + S.t * 1.2) * 3 + Math.sin(x * 0.05 - S.t) * 1.5;
+  ctx.beginPath(); ctx.moveTo(x0, surf(x0));
+  for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
+  ctx.lineTo(x1, WH); ctx.lineTo(x0, WH); ctx.closePath();
+  ctx.fillStyle = 'rgba(45,130,200,.28)'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x0, surf(x0));
+  for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, surf(x));
+  ctx.strokeStyle = 'rgba(150,215,255,.85)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
   ctx.font = '600 13px system-ui, sans-serif';
-  if (S.cam.y < RIV.y0 + 40 && S.cam.y + VH > RIV.y0) ctx.fillText(S.up.water ? 'River (your roots can cross)' : 'River: roots need Waterproof to cross', S.cam.x + 290, RIV.y0 - 10);
+  ctx.fillText(wet() ? 'Water table reached: your plants are drinking more' : 'Water table: soaked soil below. Reach it for more water', S.cam.x + 290, WT - 10);
 }
 function drawCaves() {
   for (const c of S.caves) {
@@ -1802,7 +1793,7 @@ function render() {
   }
   drawGround(L);
   drawUnderground(L);
-  drawRiver();
+  drawWaterTable();
   drawCaves();
   for (const r of S.rocks) if (r.x > S.cam.x - 60 && r.x < S.cam.x + VW + 60 && r.y > S.cam.y - 60 && r.y < S.cam.y + VH + 60) drawRock(r);
   for (const p of S.pods) if (p.x > S.cam.x - 30 && p.x < S.cam.x + VW + 30 && p.y > S.cam.y - 30 && p.y < S.cam.y + VH + 30) drawPod(p);
