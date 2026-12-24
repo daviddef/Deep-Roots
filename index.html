@@ -331,7 +331,7 @@ function fresh(o) {
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
     rocks: [], caves: [], fx: [], msgs: [], trail: stubRoot(WW / 2), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: WW / 2, y: SURF + 40 }, lastFree: { x: WW / 2, y: SURF + 40 }, stuckT: 0, tipNote: 0,
-    up: {}, map: false, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
+    up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, space: null, spaceSeen: false, unlocked: { sprout: true, sunflower: true }, sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
     cam: { x: WW / 2 - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0
@@ -2008,7 +2008,32 @@ function dangers() {
   }
   return out.sort((a, b) => (b.red - a.red) || (a.near - b.near));
 }
+// tap a warning to look straight at the threat
+let alarmHits = [];
+const BACK = { x: VW - 200, y: VH - 160, w: 186, h: 40 };
+const inBox = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+function lookAt(q) {
+  S.focus = { x: q.x, y: q.y, who: q.who, t: 7 };
+  S.viewT = 0; S.possessed = null; drag = false; target = null;
+  S.cam.x = clamp(q.x - VW / 2, 0, WW - VW); S.cam.y = clamp(q.y - VH / 2, 0, WH - VH);
+}
+function followFocus(dt) {
+  const f = S.focus;
+  let best = null, bd = 90;
+  for (const q of dangers()) { const d = Math.hypot(q.x - f.x, q.y - f.y); if (q.who === f.who && d < bd) { bd = d; best = q; } }
+  if (best) { f.x = best.x; f.y = best.y; } else f.t = Math.min(f.t, 1.5);   // dealt with: head back shortly
+  f.t -= dt;
+  if (f.t <= 0) S.focus = null;
+}
 function drawAlarm(top) {
+  alarmHits = [];
+  if (S.focus) {
+    const fx = S.focus.x - S.cam.x, fy = S.focus.y - S.cam.y;
+    ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(fx, fy, 38 + Math.sin(S.t * 6) * 4, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    rr(BACK.x, BACK.y, BACK.w, BACK.h, 10); ctx.fillStyle = '#ffe08a'; ctx.fill();
+    ctx.fillStyle = '#1d2a1b'; ctx.font = '800 14px system-ui, sans-serif'; ctx.fillText('Back to my root', BACK.x + 38, BACK.y + 25);
+  }
   const list = dangers(), red = list.filter(q => q.red).length;
   if (red > lastRed && S.t - lastBeep > 3) { beep(); lastBeep = S.t; }
   lastRed = red;
@@ -2018,11 +2043,13 @@ function drawAlarm(top) {
   const rows = list.slice(0, 3), w = 500, rh = 40, x = 14, y0 = VH - 30 - rows.length * (rh + 5);
   rows.forEach((q, i) => {
     const y = y0 + i * (rh + 5);
+    alarmHits.push({ x, y, w, h: rh, q });
     rr(x, y, w, rh, 9); ctx.fillStyle = q.red ? `rgba(${150 + 50 * pulse | 0},28,18,.94)` : 'rgba(140,95,10,.92)'; ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = '800 14px system-ui, sans-serif';
     ctx.fillText(`${q.red ? 'DANGER' : 'Watch out'}: ${q.who} ${q.what}`, x + 12, y + 17);
     ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '600 12px system-ui, sans-serif';
     ctx.fillText('Fix: ' + q.how, x + 12, y + 33);
+    ctx.fillStyle = '#fff'; ctx.font = '800 13px system-ui, sans-serif'; ctx.fillText('GO \u203a', x + w - 44, y + 25);
   });
   if (list.length > 3) { ctx.fillStyle = '#fff'; ctx.font = '700 12px system-ui, sans-serif'; ctx.fillText(`+${list.length - 3} more`, x + w + 10, VH - 40); }
   // arrows to anything dangerous that is off the screen
@@ -2256,7 +2283,7 @@ function drawSpace() {
 }
 
 // ---------- map: everywhere you have been, tap a tunnel to jump there ----------
-function toggleMap() { if (!S || S.over || S.space) return; S.map = !S.map; drag = false; target = null; pouring = false; }
+function toggleMap() { if (!S || S.over || S.space) return; S.focus = null; S.map = !S.map; drag = false; target = null; pouring = false; }
 function mapView() {
   let low = WH0;
   for (const q of S.trail) low = Math.max(low, q.y + 200);
@@ -2315,8 +2342,10 @@ function mapTap(e) {
 
 // ---------- camera ----------
 function updateCamera(dt) {
+  if (S.focus && !S.paused) followFocus(dt);
   let tx, ty;
-  if (S.viewT > 0) {
+  if (S.focus) { tx = S.focus.x - VW / 2; ty = S.focus.y - VH / 2; }
+  else if (S.viewT > 0) {
     const tp = tallestPlant() || S.plants[0];
     const top = plantGeom(tp);
     tx = top.tx - VW / 2; ty = top.ty - VH / 2 - 40;
@@ -2486,6 +2515,9 @@ cv.addEventListener('pointerdown', e => {
   if (!S || S.over || S.paused) return;
   if (S.map) { mapTap(e); return; }
   const rc = cv.getBoundingClientRect(), px = (e.clientX - rc.left) * VW / rc.width, py = (e.clientY - rc.top) * VH / rc.height;
+  if (S.focus && inBox(BACK, px, py)) { S.focus = null; return; }
+  const hit = alarmHits.find(h => inBox(h, px, py));
+  if (hit) { lookAt(hit.q); return; }
   if (px > VW - 190 && py > VH - 110) { toggleMap(); return; }
   const p = toWorld(e); mouse = p;
   cv.setPointerCapture(e.pointerId);
@@ -2533,7 +2565,7 @@ cv.addEventListener('pointerdown', e => {
     S.guard = null;
     return;
   }
-  if (!p.strip && p.y > SURF) { drag = true; target = p; }
+  if (!S.focus && !p.strip && p.y > SURF) { drag = true; target = p; }
 });
 cv.addEventListener('pointermove', e => {
   if (!S) return;
@@ -2590,6 +2622,7 @@ addEventListener('keydown', e => {
   if (S.space) { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') closeSpace(); e.preventDefault(); return; }
   if (e.key === 'm' || e.key === 'M') { toggleMap(); return; }
   if (S.map) { if (e.key === 'Escape') S.map = false; e.preventDefault(); return; }
+  if (e.key.startsWith('Arrow') || e.key === 'Escape') S.focus = null;
   if (e.key.startsWith('Arrow')) { keys[e.key] = true; e.preventDefault(); }
   if (e.key === ' ' && S.possessed && S.possessed.type === 'frog' && !S.possessed.leap) {
     const f = S.possessed;
