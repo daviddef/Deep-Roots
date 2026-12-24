@@ -66,6 +66,9 @@
   .tile.poor b { color: #c08a7a; }
   .pill { font: inherit; font-size: 13px; font-weight: 700; color: #1d2a1b; background: #ffe08a; border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer; }
   @media (max-width: 700px) { #bar { grid-template-columns: 1fr; } body { padding: 6px; } }
+  .minerals { text-align: left; font-size: 13px; line-height: 1.35; margin: 0 0 14px; }
+  .minerals div { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .minerals i { flex: none; width: 30px; height: 30px; border: 2px solid; border-radius: 50%; font-style: normal; font-weight: 800; font-size: 12px; line-height: 26px; text-align: center; }
   .wheel { position: relative; height: 150px; overflow: hidden; margin: 0 -8px; }
   .track { position: absolute; inset: 0; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
   .slot { position: absolute; left: calc(50% - 46px); top: 8px; width: 92px; height: 116px; border-radius: 16px; background: #34452f; border: 1px solid #4f6443; display: flex; align-items: center; justify-content: center; }
@@ -429,7 +432,7 @@ function fresh(o) {
     up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
-    cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0, storm: newStorm(o.mode)
+    cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0, storm: newStorm(o.mode), minerals: [], boost: {}, mineralWait: {}
   };
   s.cur = s.trail[s.trail.length - 1];
   S = s;
@@ -439,6 +442,7 @@ function fresh(o) {
   addSkel('plesio', MID + 330, 1200);
   addSkel('stego', MID - 420, 1245);
   for (const [wx, wy] of [[-260, 130], [240, 210], [-620, 330], [560, 150], [90, 420], [-900, 190], [920, 360], [-80, 560]]) addWorm(s, MID + wx, SURF + wy);
+  for (const [k, wx, wy] of [['K', 130, 120], ['Ca', -240, 190], ['Mg', 390, 260], ['Si', -450, 130], ['B', 60, 360]]) placeMineral(s, k, MID + wx, SURF + wy);
   s.banner = { text: o.mode === 'sandbox' ? 'Sandbox: nothing can hurt your garden' : 'Spring: your root is slow. Buy Swift roots in Upgrades to dig faster', t: 4 };
   return s;
 }
@@ -704,7 +708,7 @@ function updateTermites(dt) {
     else {
       m.chew += dt;
       if (rand01() < 0.25) burst(m.x, m.y, '#c99a68', 1);
-      if (m.chew >= 4 + 3 * lv('armour')) { severRoots(m.target.x, m.target.y); m.dead = true; }
+      if (m.chew >= (4 + 3 * lv('armour')) * (boosted('Ca') ? 2 : 1)) { severRoots(m.target.x, m.target.y); m.dead = true; }
     }
   }
 }
@@ -810,7 +814,7 @@ function update(dt) {
   const drink = 0.3 * (S.rootHp / 100) * (0.35 + 0.75 * Math.min(1, S.trail.length / 1500)) * (wet() ? 2 + lv('water') : 1) * dt;
   for (const p of S.plants) {
     if (p.dead) continue;
-    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss * (1 - 0.12 * lv('wax')) * TYPES[p.type].thirst * (TYPES[p.type].drop && S.seasonIdx === 3 ? 0.3 : 1);
+    const loss = (0.05 + 0.22 * L) * (p.leaves * 0.5 + 1) * dt * SM.loss * (1 - 0.12 * lv('wax')) * TYPES[p.type].thirst * (TYPES[p.type].drop && S.seasonIdx === 3 ? 0.3 : 1) * (boosted('K') ? 0.4 : 1);
     p.hyd = clamp(p.hyd - loss + drink + (R.on ? 12 * dt : 0), 0, 100);
   }
   const live = livePlants().sort((a, b) => a.x - b.x);
@@ -839,7 +843,7 @@ function update(dt) {
     if (p.dead) continue;
     const sunF = 0.15 + 0.85 * L;
     const hydF = 0.25 + 0.75 * clamp(p.hyd / 50, 0, 1);
-    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * growIn(p) * (1 + 0.2 * lv('sun'));
+    const rate = p.leaves * 1.2 * sunF * (0.6 + 0.4 * S.rootHp / 100) * hydF * TYPES[p.type].sugar * growIn(p) * (1 + 0.2 * lv('sun')) * (boosted('Mg') ? 1.6 : 1);
     p.sugar = Math.min(120, p.sugar + rate * dt);
     if (p.sugar >= 22 && p.stemH < 200 && p.hyd >= 30 && growIn(p) > 0) {
       p.stemH = Math.min(200, p.stemH + 6); p.sugar -= 22;
@@ -850,7 +854,7 @@ function update(dt) {
     if (lv('sap')) p.stemHp = Math.min(100, p.stemHp + 0.4 * lv('sap') * dt);
     if (p.sugar > 25 && p.stemHp < 100) { p.stemHp = Math.min(100, p.stemHp + 0.6 * dt); p.sugar -= 0.5 * dt; }
     if (p.stemH >= 110 && growIn(p) > 0 && TYPES[p.type].fruit) {
-      p.fruitT += dt * TYPES[p.type].fruit * SM.fruit * (p.stemH / 200) * (1 + 0.25 * lv('orchard'));
+      p.fruitT += dt * TYPES[p.type].fruit * SM.fruit * (p.stemH / 200) * (1 + 0.25 * lv('orchard')) * (boosted('B') ? 2 : 1);
       if (lv('picker') && p.fruitCount) { S.fruit += p.fruitCount; p.fruitCount = 0; }
       if (p.fruitT >= 40 && p.fruitCount < 3) { p.fruitT = 0; p.fruitCount++; note(p.x, SURF - p.stemH - 30, 'Fruit ready!'); }
     }
@@ -877,7 +881,7 @@ function update(dt) {
   const busy = !!S.possessed; // your input drives the guard while possessing
   const dx = busy ? 0 : (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   const dy = busy ? 0 : (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
-  const sp = 55 * (1 + 0.4 * lv('speed'));   // a young root creeps; Swift roots speeds it up
+  const sp = 55 * (1 + 0.4 * lv('speed')) * (boosted('Ca') ? 1.35 : 1);   // a young root creeps; Swift roots speeds it up
   const pushing = !busy && !!(dx || dy || (drag && target));
   if (dx || dy) { const m = Math.hypot(dx, dy); S.tip.x += dx / m * sp * dt; S.tip.y += dy / m * sp * dt; }
   else if (!busy && drag && target) {
@@ -980,7 +984,7 @@ function update(dt) {
     const ddx = tp.x - c.x;
     if (Math.abs(ddx) < (c.boss ? 90 : 70)) {
       c.chewing = tp;
-      tp.stemHp -= (c.boss ? 6 : 1.8) * TYPES[tp.type].armor * dt;
+      tp.stemHp -= (c.boss ? 6 : 1.8) * TYPES[tp.type].armor * dt * (boosted('Si') ? 0.4 : 1);
     } else {
       c.dir = ddx > 0 ? 1 : -1;
       c.x += c.dir * c.sp * dt;
@@ -1002,7 +1006,7 @@ function update(dt) {
     if (a.u < 0.15) { a.u = 0.15; a.dir = 1; }
     ensureLeafHp(a.plant);
     if (a.hp > 0) {
-      a.plant.leafHp[a.leaf] -= 3.2 * dt;
+      a.plant.leafHp[a.leaf] -= 3.2 * dt * (boosted('Si') ? 0.3 : 1);
       if (a.plant.leafHp[a.leaf] <= 0 && a.plant.leaves > 2) {
         a.plant.leaves -= 1; ensureLeafHp(a.plant);
         note(a.x, a.y - 12, 'Leaf lost');
@@ -1025,7 +1029,7 @@ function update(dt) {
       h.dir = h.x1 >= h.x0 ? 1 : -1;
       if (p >= 1) { h.state = 'chew'; h.chewT = 0; h.x = h.x1; h.y = h.y1; }
     } else if (h.state === 'chew') {
-      h.chewT += dt;
+      h.chewT += dt * (boosted('Si') ? 0.4 : 1);
       if (h.plant && h.plant.dead) { h.state = 'out'; h.t = 0; h.dur = 2; h.x0 = h.x; h.y0 = h.y; h.x1 = h.x < MID ? X0 - 60 : WW + 60; h.y1 = 20; }
       else if (h.chewT >= 3) {
         h.chewT = 0; h.eaten++;
@@ -1061,7 +1065,7 @@ function update(dt) {
       const nx = m.x + ex / d * sp2 * dt, ny = m.y + ey / d * sp2 * dt;
       if (ny < WT) { m.x = nx; m.y = ny; }
     } else {
-      S.rootHp -= (m.boss ? 4 : 2) * dt; if (rand01() < 0.3) burst(m.x, m.y, '#8a5a33', 2);
+      S.rootHp -= (m.boss ? 4 : 2) * dt * (boosted('Ca') ? 0.5 : 1); if (rand01() < 0.3) burst(m.x, m.y, '#8a5a33', 2);
     }
     const lp = S.mtrail[S.mtrail.length - 1];
     if (!lp || Math.hypot(m.x - lp.x, m.y - lp.y) >= 5) S.mtrail.push({ x: m.x, y: m.y });
@@ -1112,6 +1116,7 @@ function update(dt) {
   S.drops = S.drops.filter(d => !d.dead && d.y < WH);
 
   updateStorm(dt);
+  updateMinerals(dt);
 
   // ----- end conditions -----
   if (S.rootHp <= 0) return endGame(false, 'The roots were chewed through. Nothing can drink from the soil.');
@@ -1900,6 +1905,111 @@ function drawDecor() {
     }
   }
 }
+// ---------- soil minerals: five buried finds, each protecting your garden in its own way ----------
+const MIN_TIME = 90;
+const MINERALS = {
+  K:  { el: 'Potassium', from: 'banana peel',  does: 'plants hold on to water',          col: '#ffd23f' },
+  Ca: { el: 'Calcium',   from: 'eggshell',     does: 'tougher, faster roots',            col: '#f4ead2' },
+  Si: { el: 'Silicon',   from: 'rice husks',   does: 'leaves are hard to chew',          col: '#d9a85c' },
+  B:  { el: 'Boron',     from: 'a pinch of borax', does: 'fruit comes twice as fast',    col: '#d7a8ff' },
+  Mg: { el: 'Magnesium', from: 'Epsom salts',  does: 'greener leaves, quicker growth',   col: '#7fe6c8' }
+};
+const boosted = k => !!(S.boost && S.boost[k] > 0);
+function placeMineral(s, k, x, y) {
+  for (let i = 0; i < 40 && s.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 26); i++) { x = clamp(x + rnd(-70, 70), X0 + 50, WW - 50); y = clamp(y + rnd(-50, 50), SURF + 70, WT - 40); }
+  s.minerals.push({ k, x, y, ph: rnd(0, 6) });
+}
+function updateMinerals(dt) {
+  if (!S.minerals) return;
+  for (const k in S.boost) if (S.boost[k] > 0) { S.boost[k] -= dt; if (S.boost[k] <= 0) announce(`${MINERALS[k].el} has worn off. Dig up some more`); }
+  for (const k in S.mineralWait) {
+    S.mineralWait[k] -= dt;
+    if (S.mineralWait[k] > 0) continue;
+    delete S.mineralWait[k];
+    let x = 0, y = 0;
+    for (let i = 0; i < 12; i++) { x = clamp(S.tip.x + rnd(-700, 700), X0 + 60, WW - 60); y = SURF + rnd(90, WT - SURF - 60); if (Math.hypot(x - S.tip.x, y - S.tip.y) > 250) break; }
+    placeMineral(S, k, x, y);
+  }
+  for (const m of S.minerals) {
+    if (Math.hypot(m.x - S.tip.x, m.y - S.tip.y) > 24 + 12 * lv('sense')) continue;
+    const M = MINERALS[m.k];
+    m.got = true; S.boost[m.k] = MIN_TIME; S.mineralWait[m.k] = 60;
+    burst(m.x, m.y, M.col, 22); note(m.x, m.y - 26, '+ ' + M.el);
+    announce(`${M.el} from ${M.from}: ${M.does}`);
+  }
+  S.minerals = S.minerals.filter(m => !m.got);
+}
+function mineralArt(k, c) {
+  const poly = (pts, fill, edge) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fillStyle = fill; c.fill(); if (edge) { c.strokeStyle = edge; c.lineWidth = 1; c.stroke(); } };
+  const oval = (x, y, rx, ry, rot, fill) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, rot, 0, 7); c.fill(); };
+  const grad = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  if (k === 'K') {
+    for (const [ex, ey, bx, by] of [[-19, 12, -15, -7], [19, 10, 16, -8], [2, 19, 9, 4]]) {
+      c.fillStyle = grad(-12, 18, '#ffe873', '#d99a16'); c.beginPath(); c.moveTo(0, -10); c.quadraticCurveTo(bx, by - 6, ex, ey); c.quadraticCurveTo(bx * 0.4, by + 9, 0, -2); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(255,248,205,.85)'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -7); c.quadraticCurveTo(bx * 0.6, by, ex * 0.9, ey * 0.9); c.stroke();
+    }
+    c.strokeStyle = '#6a4a17'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, -9); c.lineTo(2, -18); c.stroke();
+    for (const [x, y] of [[-9, 0], [11, 3], [4, 10], [-14, 7]]) oval(x, y, 1.4, 1.1, 0, '#7a5214');
+  } else if (k === 'Ca') {
+    const half = (x, y, rot) => {
+      c.save(); c.translate(x, y); c.rotate(rot);
+      const g = c.createRadialGradient(-4, -2, 1, 0, 2, 17); g.addColorStop(0, '#fffaf0'); g.addColorStop(1, '#c9b48c');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, 13, 0, Math.PI); c.lineTo(-13, 0); c.lineTo(-8, -5); c.lineTo(-4, 1); c.lineTo(1, -6); c.lineTo(5, 0); c.lineTo(9, -4); c.lineTo(13, 0); c.fill();
+      oval(0, 1, 9, 3, 0, 'rgba(150,120,80,.35)'); c.restore();
+    };
+    half(-8, -1, -0.35); half(9, 5, 0.55);
+    poly([[3, -12], [11, -14], [8, -6]], '#f3e8cf', '#b59f76');
+  } else if (k === 'Si') {
+    for (let i = 0; i < 17; i++) {
+      const a = i * 2.4, d = 3 + (i % 5) * 3, x = Math.cos(a) * d, y = Math.sin(a) * d * 0.65 + 2, rot = a * 1.7;
+      oval(x, y, 7.5, 2.9, rot, ['#e7bd72', '#c99448', '#f1d396'][i % 3]);
+      c.strokeStyle = 'rgba(110,72,25,.7)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(x - Math.cos(rot) * 7, y - Math.sin(rot) * 7); c.lineTo(x + Math.cos(rot) * 7, y + Math.sin(rot) * 7); c.stroke();
+    }
+  } else if (k === 'B') {
+    for (const [x, y, w, h, rot] of [[-9, 4, 9, 11, -0.3], [8, 5, 8, 9, 0.35], [0, -4, 10, 14, 0.05]]) {
+      c.save(); c.translate(x, y); c.rotate(rot);
+      poly([[0, -h], [w, -h * 0.45], [w * 0.8, h * 0.6], [-w * 0.8, h * 0.6], [-w, -h * 0.45]], grad(-h, h, '#ffffff', '#b891dd'), '#8a68ad');
+      poly([[0, -h], [w * 0.25, -h * 0.3], [0, h * 0.6], [-w * 0.8, h * 0.6], [-w, -h * 0.45]], 'rgba(255,255,255,.4)');
+      c.restore();
+    }
+  } else {
+    for (const [a, len] of [[-1.15, 17], [-0.65, 20], [-0.2, 23], [0.3, 19], [0.8, 21], [1.2, 15]]) {
+      c.save(); c.translate(0, 10); c.rotate(a);
+      poly([[-3, 0], [-2.4, -len], [0, -len - 4], [2.4, -len], [3, 0]], grad(-len, 0, '#ffffff', '#69c9b4'), 'rgba(50,130,120,.8)');
+      c.restore();
+    }
+    oval(0, 12, 15, 5, 0, '#bfece0');
+  }
+}
+function drawMinerals() {
+  if (!S.minerals) return;
+  for (const m of S.minerals) {
+    if (m.x < S.cam.x - 60 || m.x > S.cam.x + VW + 60 || m.y < S.cam.y - 60 || m.y > S.cam.y + VH + 60) continue;
+    const M = MINERALS[m.k], y = m.y + Math.sin(S.t * 2 + m.ph) * 2;
+    const g = ctx.createRadialGradient(m.x, y, 4, m.x, y, 38); g.addColorStop(0, M.col + '88'); g.addColorStop(1, M.col + '00');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m.x, y, 38, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(m.x, y); mineralArt(m.k, ctx); ctx.restore();
+    ctx.fillStyle = '#14200f'; ctx.beginPath(); ctx.arc(m.x + 19, y + 13, 10, 0, 7); ctx.fill();
+    ctx.strokeStyle = M.col; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = M.col; ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(m.k, m.x + 19, y + 17);
+    if (Math.hypot(m.x - S.tip.x, m.y - S.tip.y) < 170) { ctx.font = '700 12px system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(M.el, m.x, y - 27); }
+    ctx.textAlign = 'left';
+  }
+}
+function drawBoosts() {
+  let x = 12;
+  for (const k in S.boost) {
+    if (!(S.boost[k] > 0)) continue;
+    const M = MINERALS[k];
+    rr(x, 254, 70, 28, 14); ctx.fillStyle = 'rgba(16,26,16,.78)'; ctx.fill();
+    ctx.strokeStyle = M.col; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = M.col; ctx.font = '800 13px system-ui, sans-serif'; ctx.fillText(k, x + 11, 273);
+    ctx.fillStyle = '#fff'; ctx.font = '600 12px system-ui, sans-serif'; ctx.fillText(Math.ceil(S.boost[k]) + 's', x + 37, 273);
+    x += 76;
+  }
+}
+
 // ---------- thunderstorms: rain and lightning feed the soil, and wash the worms up ----------
 const STORM_LEN = 21, STRIKES = [4.5, 7.6, 10.4, 13.2, 16];
 const stormDark = () => S.storm && S.storm.on ? clamp(Math.min(S.storm.t / 4, (STORM_LEN - S.storm.t) / 4), 0, 1) : 0;
@@ -3150,6 +3260,7 @@ function drawHUD() {
   const out = S.defs.filter(d => !d.leaving).length;
   if (out) ctx.fillStyle = '#9dfb6a';
   ctx.fillText(`HELPERS OUT ${out} of 8`, 26, 222);
+  drawBoosts();
 
   // right panel
   const wx = VW - 232;
@@ -3263,6 +3374,7 @@ function render() {
   drawSevered();
   drawTunnels();
   drawWraps();
+  drawMinerals();
   drawWorms();
   for (const g of S.grubs) drawGrub(g);
   for (const m of S.moles) drawMole(m);
@@ -3790,6 +3902,7 @@ function drawMap() {
   // treasure you have been close to
   for (const t of S.treasures) if (t.kind === 'cosmic' || S.trail.some((q, i) => i % 3 === 0 && Math.hypot(q.x - t.x, q.y - t.y) < 320))
     dot(t.x, t.y, t.kind === 'cosmic' ? 8 : 5, t.kind === 'cosmic' ? '#ffe27a' : t.kind === 'seed' ? '#7fe06a' : '#9ef5ff');
+  for (const m of S.minerals || []) if (S.trail.some((q, i) => i % 3 === 0 && Math.hypot(q.x - m.x, q.y - m.y) < 320)) dot(m.x, m.y, 6, MINERALS[m.k].col);
   for (const q of S.plants) if (!q.dead) { dot(q.x, SURF - 14, 9, '#b8f58a'); }
   const pulse = 5 + 2 * Math.sin(performance.now() / 120);
   for (const q of dangers()) if (q.red) dot(q.x, q.y, pulse, '#ff4a34');
@@ -4018,7 +4131,7 @@ function openPanel(kind) {
     panc.scrollTop = keep;
     panc.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { upTab = b.dataset.tab; panc.scrollTop = 0; openPanel('up'); });
   } else if (kind === 'more') {
-    panc.innerHTML = `<h2>Paused</h2><div class="menu"><button data-m="map">Map</button><button data-m="view">${S.orbit ? 'Back to space' : 'View plant'}</button><button data-m="album">Album</button><button data-m="sound">Alarm sound: ${soundOn ? 'on' : 'off'}</button><button data-m="menu">Main menu</button></div><button class="btn" data-close>Back to the garden</button>`;
+    panc.innerHTML = `<h2>Paused</h2><div class="menu"><button data-m="map">Map</button><button data-m="view">${S.orbit ? 'Back to space' : 'View plant'}</button><button data-m="album">Album</button><button data-m="sound">Alarm sound: ${soundOn ? 'on' : 'off'}</button><button data-m="menu">Main menu</button></div><h2>Soil minerals</h2><div class="minerals">${Object.entries(MINERALS).map(([k, M]) => `<div><i style="border-color:${M.col};color:${M.col}">${k}</i><span><b>${M.el}</b> from ${M.from}<br>${M.does}</span></div>`).join('')}</div><button class="btn" data-close>Back to the garden</button>`;
     panc.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
       const m = b.dataset.m;
       if (m === 'album') return openPanel('album');
@@ -4272,7 +4385,7 @@ S = fresh({ mode: 'sandbox', type: 'sprout' });
 running = true; lastT = performance.now(); requestAnimationFrame(frame);
 helperPortraits();
 showMenu(false);
-window.__garden = { deploy, severRoots, spawnTermite, updateStorm, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
+window.__garden = { deploy, severRoots, spawnTermite, updateStorm, MINERALS, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
 })();
 </script>
 </body>
