@@ -38,6 +38,9 @@
   }
   .tile canvas { width: 56px; height: 42px; }
   #team .tile { height: 82px; }
+  .tile[data-key]::after { content: attr(data-key); position: absolute; left: 5px; bottom: 4px; display: none; min-width: 15px; font-size: 10px; line-height: 15px; font-weight: 800; color: #e8e4d2; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; }
+  body.kbd .tile[data-key]::after { display: block; }
+  @media (any-pointer: fine) { .tile[data-key]::after { display: block; } }
   .tile u { text-decoration: none; font-size: 11px; line-height: 13px; height: 13px; color: #6f7f66; white-space: nowrap; }
   .tile.out u { color: #9dfb6a; font-weight: 800; }
   .tile.out { border-color: #8fe86a; }
@@ -4060,11 +4063,14 @@ addEventListener('keydown', e => {
     f.leap = { t: 0, dur: 0.45, x0: f.x, x1: clamp(f.x + f.dir * 110, X0 + 20, WW - 20) };
     e.preventDefault();
   }
-  if (!S.over && !S.paused && KEYMAP[e.key]) (KEYMAP[e.key] === 'water' ? toggleSel('water') : deploy(KEYMAP[e.key]));
+  if (!S.over && !S.paused && !e.repeat && KEYMAP[e.key]) (KEYMAP[e.key] === 'water' ? toggleSel('water') : deploy(KEYMAP[e.key]));
   if (e.key === 'p' || e.key === 'P') togglePossess();
   if (e.key === 'v' || e.key === 'V') viewPlant();
   if (e.key === 'Escape') { S.sel = null; S.guard = null; if (S.possessed) S.possessed = null; refreshBar(); }
 });
+for (const [key, k] of Object.entries(KEYMAP)) document.querySelector(k === 'water' ? '#bar [data-k="water"]' : `[data-go="${k}"]`).dataset.key = key;
+addEventListener('keydown', () => document.body.classList.add('kbd'));
+addEventListener('pointerdown', () => window.focus(), true);     // so a tap on the game gives it the keyboard
 addEventListener('keyup', e => { if (e.key.startsWith('Arrow')) keys[e.key] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; drag = false; pouring = false; });
 
