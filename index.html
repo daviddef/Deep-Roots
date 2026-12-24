@@ -3171,6 +3171,7 @@ function mapTap(e) {
 // close in while you're looking at a young garden; ease back as it grows or as you dig deep
 const focusPoint = () => S.focus || (S.viewT > 0 ? (tallestPlant() || S.plants[0]) : (S.possessed || S.tip));
 function zoomFor() {
+  if (S.sel && S.sel.startsWith('plant:')) return 1;   // planting needs the wide view
   const fx = focusPoint().x;
   let h = 0;
   for (const p of S.plants) if (!p.dead && Math.abs(p.x - fx) < 500) h = Math.max(h, p.stemH);
