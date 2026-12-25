@@ -3952,7 +3952,7 @@ function startSpace(reward) {
   const seen = !!S.orbit;
   if (!S.orbit) S.orbit = newOrbit();
   S.space = { t: 0, phase: 'intro', type: t ? t.type : 'sprout', reward, x: VW / 2, aim: VW / 2, aliens: [], shots: [], bombs: [], drops: [], sparks: [], rings: [], queue: [],
-    cool: 0, seek: 0, msg: '', msgT: 0, rapid: 0, spread: 0, shield: 0, burst: 0, cloud: 100, fog: 0, puffs: [], combo: 0, comboT: 0, hurt: 0, picks: [], held: null };
+    cool: 0, seek: 0, msg: '', msgT: 0, rapid: 0, spread: 0, shield: 0, burst: 0, cloud: 100, fog: 0, puffs: [], booms: [], debris: [], combo: 0, comboT: 0, hurt: 0, picks: [], held: null };
   if (seen) goPlay();
   if (reward) { S.spaceSeen = true; S.nut += 5000; }
   S.map = false; S.sel = null; S.guard = null; S.possessed = null; drag = false; target = null; pouring = false;
@@ -3966,23 +3966,24 @@ const say = (msg, t = 2.5) => { S.space.msg = msg; S.space.msgT = t; };
 function addAlien(kind, x, y, extra) {
   const w = S.orbit.wave;
   const base = {
-    grunt: { r: 27, hp: 2 }, diver: { r: 24, hp: 2 }, tank: { r: 46, hp: 12 }, splitter: { r: 33, hp: 5 }, mini: { r: 17, hp: 1 }, boss: { r: 92, hp: 60 + w * 26 }
+    grunt: { r: 31, hp: 2 }, diver: { r: 28, hp: 2 }, tank: { r: 52, hp: 14 }, splitter: { r: 37, hp: 6 }, mini: { r: 21, hp: 1 }, sniper: { r: 35, hp: 6 }, boss: { r: 104, hp: 90 + w * 40 }
   }[kind];
-  const hp = kind === 'boss' ? base.hp : Math.round(base.hp * (1 + (w - 1) * 0.22));
+  const hp = kind === 'boss' ? base.hp : Math.round(base.hp * (1 + (w - 1) * 0.32));
   const a = Object.assign({ kind, x, y, x0: x, r: base.r, hp, max: hp, t: 0, ph: rnd(0, 6), hit: 0, boss: kind === 'boss', red: kind === 'diver', gun: rnd(1.5, 4) }, extra);
   S.space.aliens.push(a);
   return a;
 }
 function beginWave() {
   const Q = S.space, w = S.orbit.wave, q = [];
-  if (w % 5 === 0) { q.push({ at: 1.2, kind: 'boss', x: VW / 2 }); say('The MOTHERSHIP!', 3); }
+  if (w % 4 === 0) { q.push({ at: 1.2, kind: 'boss', x: VW / 2 }); say('The MOTHERSHIP!', 3); for (let i = 0; i < 2 + w / 4; i++) q.push({ at: 6 + i * 4, kind: 'diver', x: rnd(90, VW - 90) }); }
   else {
-    const rows = 2 + Math.min(2, Math.floor(w / 3)), per = 5 + Math.min(2, Math.floor(w / 4));
-    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) q.push({ at: 0.6 + r * 3.4 + i * 0.16, kind: 'grunt', x: VW * 0.135 + i * (VW * 0.73 / (per - 1)), dir: r % 2 ? -1 : 1 });
-    if (w >= 2) for (let i = 0; i < Math.min(8, w + 1); i++) q.push({ at: 3 + i * 1.5, kind: 'diver', x: rnd(90, VW - 90) });
-    if (w >= 3) for (let i = 0; i < Math.min(4, w - 2); i++) q.push({ at: 4 + i * 3, kind: 'splitter', x: rnd(140, VW - 140) });
-    if (w >= 4) for (let i = 0; i < Math.min(3, w - 3); i++) q.push({ at: 2 + i * 4.5, kind: 'tank', x: VW * (0.23 + i * 0.27) });
-    say(w === 1 ? 'Slide to move. You fire by yourself!' : 'Wave ' + w, w === 1 ? 4 : 2);
+    const rows = 2 + Math.min(3, Math.floor(w / 2)), per = 6 + Math.min(2, Math.floor(w / 3));
+    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) q.push({ at: 0.6 + r * 2.8 + i * 0.14, kind: 'grunt', x: VW * 0.11 + i * (VW * 0.78 / (per - 1)), dir: r % 2 ? -1 : 1, shield: w >= 3 && (i + r) % 3 === 0 ? 2 + Math.floor(w / 3) : 0 });
+    for (let i = 0; i < Math.min(12, w * 2); i++) q.push({ at: 3 + i * 1.2, kind: 'diver', x: rnd(90, VW - 90) });
+    if (w >= 2) for (let i = 0; i < Math.min(4, w - 1); i++) q.push({ at: 2.5 + i * 3.5, kind: 'sniper', x: i % 2 ? VW - 70 : 70, row: i });
+    if (w >= 2) for (let i = 0; i < Math.min(5, w - 1); i++) q.push({ at: 4 + i * 2.6, kind: 'splitter', x: rnd(140, VW - 140) });
+    if (w >= 3) for (let i = 0; i < Math.min(3, w - 2); i++) q.push({ at: 2 + i * 4, kind: 'tank', x: VW * (0.23 + i * 0.27), shield: w >= 5 ? 8 : 0 });
+    say(w === 1 ? 'Slide to move. You fire by yourself!' : w === 2 ? 'Wave 2: watch for the red aiming lines' : 'Wave ' + w, w < 3 ? 4 : 2);
   }
   Q.queue = q.sort((a, b) => a.at - b.at); Q.t = 0;
 }
@@ -4037,7 +4038,7 @@ function drawFog(clock) {
   }
   ctx.globalAlpha = 1;
   // the aliens are baffled
-  ctx.save(); ctx.globalAlpha = 0.6; for (const a of Q.aliens) drawUfo(a); ctx.restore();     // you can still make them out
+  ctx.save(); ctx.globalAlpha = 0.6; for (const a of Q.aliens) drawShip(a); ctx.restore();     // you can still make them out
   ctx.textAlign = 'center'; ctx.font = '900 34px system-ui, sans-serif'; ctx.lineWidth = 6; ctx.strokeStyle = `rgba(60,30,10,${fade})`; ctx.fillStyle = `rgba(255,255,255,${fade})`;
   for (const a of Q.aliens) { const x = a.x + Math.sin(clock * 4 + a.ph) * 8, y = a.y - a.r * 0.7; ctx.strokeText('?', x, y); ctx.fillText('?', x, y); }
   ctx.textAlign = 'left';
@@ -4045,6 +4046,10 @@ function drawFog(clock) {
 function strike(a, dmg) {
   const Q = S.space, O = S.orbit;
   if (a.dead) return;
+  if (a.shield > 0) {                                  // the force field takes it first
+    a.shield -= dmg; if (a.shield <= 0) { a.shield = 0; boom(a.x, a.y, a.r * 0.45, '80,190,255', 0); }
+    return;
+  }
   a.hp -= dmg; a.hit = 0.08;
   if (a.boss) Q.burst = Math.min(100, Q.burst + 0.5);
   if (a.hp > 0) return;
@@ -4054,8 +4059,10 @@ function strike(a, dmg) {
   S.nut += a.boss ? 500 : 15;
   Q.burst = Math.min(100, Q.burst + 6);
   if (!(Q.fog > 0)) Q.cloud = Math.min(100, Q.cloud + 3);
-  puff(a.x, a.y, a.red ? '#ff9a6a' : '#8dff6a', a.boss ? 80 : 18, a.boss ? 420 : 240);
-  Q.rings.push({ x: a.x, y: a.y, r: a.r * 0.5, to: a.r * 2.2, life: 0.35, col: '255,240,170' });
+  const fire = { splitter: '200,100,255', mini: '255,80,90', sniper: '90,230,255' }[a.kind] || '255,150,50';
+  boom(a.x, a.y, a.boss ? 80 : a.r * 0.8, fire, a.boss ? 60 : 7);
+  if (a.boss) for (let i = 0; i < 6; i++) boom(a.x + rnd(-90, 90), a.y + rnd(-50, 50), rnd(24, 46), fire, 6);
+  puff(a.x, a.y, `rgb(${fire})`, a.boss ? 60 : 10, a.boss ? 460 : 260);
   if (a.kind === 'splitter') for (const d of [-1, 1]) addAlien('mini', a.x + d * 24, a.y, { vx: d * 110 });
   if (a.boss || a.kind === 'tank' || rand01() < 0.12) {
     const kinds = ['water', 'sun', 'spread', 'shield'];
@@ -4066,7 +4073,8 @@ function hurt(n) {
   const Q = S.space, O = S.orbit;
   if (Q.shield > 0) { Q.shield = 0; puff(Q.x, PY, '#7fd8ff', 16); return; }
   O.hp -= n; Q.hurt = 0.4; Q.combo = 0;
-  if (O.hp <= 0) { O.hp = 0; Q.phase = 'down'; Q.bombs = []; Q.shots = []; saveBest(); }
+  boom(Q.x, PY, 16, '255,110,90', 3);
+  if (O.hp <= 0) { O.hp = 0; Q.phase = 'down'; Q.bombs = []; Q.shots = []; boom(Q.x, PY, 60, '255,190,80', 24); saveBest(); }
 }
 function pollenBurst() {
   const Q = S.space;
@@ -4099,6 +4107,10 @@ function updateSpace(dt) {
   Q.sparks = Q.sparks.filter(p => p.life > 0);
   for (const r of Q.rings) { r.r = lerp(r.r, r.to, 1 - Math.pow(0.002, dt)); r.life -= dt; }
   Q.rings = Q.rings.filter(r => r.life > 0);
+  for (const b of Q.booms) b.t += dt;
+  Q.booms = Q.booms.filter(b => b.t < 0.75);
+  for (const d of Q.debris) { d.x += d.vx * dt; d.y += d.vy * dt; d.vy += 90 * dt; d.a += d.va * dt; d.life -= dt; }
+  Q.debris = Q.debris.filter(d => d.life > 0);
   if (Q.phase !== 'play') return;
   O.h += 4 * dt;
   Q.comboT -= dt; Q.rapid -= dt; Q.spread -= dt;
@@ -4120,40 +4132,51 @@ function updateSpace(dt) {
     Q.shots.push({ x: Q.x + (rand01() < 0.5 ? -34 : 34), y: PY, vx: 0, vy: -300, dmg: 2, left: 1, hits: [], seek: true });
   }
   // wave
-  while (Q.queue.length && Q.queue[0].at <= Q.t) { const n = Q.queue.shift(); addAlien(n.kind, n.x, n.kind === 'boss' ? -100 : -40, { dir: n.dir || 1 }); }
-  const pace = 1 + Math.min(1.2, (O.wave - 1) * 0.07), fall = VH / 600;   // a taller sky means faster falling
+  while (Q.queue.length && Q.queue[0].at <= Q.t) { const n = Q.queue.shift(); addAlien(n.kind, n.x, n.kind === 'boss' ? -100 : -40, { dir: n.dir || 1, shield: n.shield || 0, row: n.row || 0 }); }
+  const pace = 1 + Math.min(1.5, (O.wave - 1) * 0.1), fall = VH / 600;   // a taller sky means faster falling
   const ad = Q.fog > 0 ? dt * 0.55 : dt;                // aliens dawdle while they can't see
   for (const a of Q.aliens) {
     a.t += ad; a.hit -= ad; a.gun -= ad;
     if (a.kind === 'grunt') {
-      a.y += (a.y < 60 ? 130 : 30 * pace * fall) * ad; a.x = clamp(a.x0 + Math.sin(a.t * 1.5) * 85 * a.dir, 34, VW - 34);
-      if (a.gun <= 0 && a.y > 20 && a.y < VH * 0.55) {
-        a.gun = rnd(3.5, 7) / pace / (1 + Math.max(0, O.wave - 4) * 0.12);
-        const aim = rand01() < clamp((O.wave - 2) * 0.14, 0, 0.75);       // later waves shoot at you
-        bomb(a.x, a.y + 14, aim ? clamp((Q.x - a.x) * 210 / (PY - a.y), -150, 150) * pace : 0, 210 * pace);
+      a.y += (a.y < 60 ? 140 : 33 * pace * fall) * ad; a.x = clamp(a.x0 + Math.sin(a.t * 1.5) * 85 * a.dir, 34, VW - 34);
+      if (a.gun <= 0 && a.y > 20 && a.y < VH * 0.6) {
+        a.gun = rnd(2.8, 6) / pace / (1 + Math.max(0, O.wave - 4) * 0.12);
+        const aim = rand01() < clamp(O.wave * 0.15, 0.15, 0.85);          // later waves shoot at you
+        bomb(a.x, a.y + 26, aim ? clamp((Q.x - a.x) * 245 / (PY - a.y), -170, 170) * pace : 0, 245 * pace);
       }
     } else if (a.kind === 'diver') {
-      if (a.t < 1.5) { a.y = lerp(a.y, 110, 1 - Math.pow(0.02, ad)); if (!(Q.fog > 0)) { a.x = lerp(a.x, Q.x, ad * 0.8); a.tx = Q.x; } else if (a.tx === undefined) a.tx = rnd(40, VW - 40); }
-      else { const dx = a.tx - a.x, d = Math.hypot(dx, PY - a.y) || 1; if (a.y < PY - 90) { a.vx = dx / d * 390 * pace; a.vy = (PY - a.y) / d * 390 * pace; } a.x += a.vx * ad; a.y += a.vy * ad; }
+      if (a.t < 1.3) { a.y = lerp(a.y, 110, 1 - Math.pow(0.02, ad)); if (!(Q.fog > 0)) { a.x = lerp(a.x, Q.x, ad * 0.8); a.tx = Q.x; } else if (a.tx === undefined) a.tx = rnd(40, VW - 40); }
+      else { const dx = a.tx - a.x, d = Math.hypot(dx, PY - a.y) || 1; if (a.y < PY - 90) { a.vx = dx / d * 430 * pace; a.vy = (PY - a.y) / d * 430 * pace; } a.x += a.vx * ad; a.y += a.vy * ad; }
+    } else if (a.kind === 'sniper') {                 // hangs back, paints a line on you, then fires
+      const home = TALL ? 250 + a.row * 62 : 170 + a.row * 44;
+      a.y += clamp(home - a.y, -150 * ad, 150 * ad);
+      if (!(a.charge > 0) && !(a.firing > 0)) { a.x = clamp(VW / 2 + Math.sin(a.t * 0.55 + a.ph) * (VW / 2 - 60), 50, VW - 50); if (a.gun <= 0 && a.y > home - 8) { a.charge = 0.01; a.lockX = Q.fog > 0 ? rnd(40, VW - 40) : Q.x; } }
+      else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) { a.lockX = undefined; a.gun = rnd(2.2, 4) / pace; } }
+      else { a.charge += ad / Math.max(0.75, 1.35 - O.wave * 0.05); if (a.charge >= 1) { a.charge = 0; a.firing = 0.42; a.stung = false; } }
+      if (a.firing > 0 && !a.stung) { const [x0, y0, x1, y1] = beamPath(a); if (Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(18); } }
     } else if (a.kind === 'tank') {
-      a.y += (a.y < 150 ? 80 : 6) * ad; a.x = a.x0 + Math.sin(a.t * 0.8) * 110;
-      if (a.gun <= 0 && a.y > 80) { a.gun = 2.8 / pace; for (const v of [-110, 0, 110]) bomb(a.x, a.y + 24, v, 220 * pace); }
+      a.y += (a.y < 150 ? 80 : 7) * ad; a.x = a.x0 + Math.sin(a.t * 0.8) * 110;
+      if (a.gun <= 0 && a.y > 80) { a.gun = 2.4 / pace; for (const v of (O.wave >= 5 ? [-170, -85, 0, 85, 170] : [-120, 0, 120])) bomb(a.x, a.y + 44, v, 245 * pace); }
     } else if (a.kind === 'splitter') {
-      a.y += 46 * pace * fall * ad; a.x = a.x0 + Math.sin(a.t * 2.2) * 60;
+      a.y += 52 * pace * fall * ad; a.x = a.x0 + Math.sin(a.t * 2.2) * 60;
     } else if (a.kind === 'mini') {
-      a.x += a.vx * ad; if (a.x < 24 || a.x > VW - 24) a.vx *= -1; a.y += 96 * pace * fall * ad;
+      a.x += a.vx * ad; if (a.x < 24 || a.x > VW - 24) a.vx *= -1; a.y += 112 * pace * fall * ad;
     } else {
-      a.y += (a.y < 140 ? 90 : 0) * ad; a.x = VW / 2 + Math.sin(a.t * 0.55) * Math.min(300, VW / 2 - 100);
-      if (a.gun <= 0 && a.y >= 130) {
-        a.gun = a.hp < a.max / 2 ? 1.25 : 1.9; a.move = ((a.move || 0) + 1) % 3;
-        if (a.move === 0) for (const v of [-90, 0, 90]) { const dx = Q.x - a.x, dy = PY - a.y, d = Math.hypot(dx, dy); bomb(a.x, a.y + 30, dx / d * 250 + v, dy / d * 250); }
-        else if (a.move === 1) for (let i = 0; i < 11; i++) bomb(a.x, a.y + 30, (i - 5) * 62, 170 + Math.abs(i - 5) * 4);
-        else for (const d of [-1, 1]) addAlien('mini', a.x + d * 60, a.y + 30, { vx: d * 130 });
+      a.y += (a.y < 160 ? 90 : 0) * ad; a.x = VW / 2 + Math.sin(a.t * 0.55) * Math.min(300, VW / 2 - 130);
+      if (a.charge > 0) { a.charge += ad / 1.3; if (a.charge >= 1) { a.charge = 0; a.firing = 0.6; a.stung = false; } }
+      else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) a.beams = null; }
+      if (a.firing > 0 && !a.stung) for (const lockX of a.beams) { const [x0, y0, x1, y1] = beamPath({ x: a.x, y: a.y, r: a.r, boss: true, lockX }); if (!a.stung && Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(20); } }
+      if (a.gun <= 0 && a.y >= 150 && !(a.charge > 0) && !(a.firing > 0)) {
+        a.gun = a.hp < a.max / 2 ? 1.05 : 1.65; a.move = ((a.move || 0) + 1) % 4;
+        if (a.move === 0) for (const v of [-150, -75, 0, 75, 150]) { const dx = Q.x - a.x, dy = PY - a.y, d = Math.hypot(dx, dy); bomb(a.x, a.y + 70, dx / d * 285 + v, dy / d * 285); }
+        else if (a.move === 1) for (let i = 0; i < 15; i++) bomb(a.x, a.y + 70, (i - 7) * 55, 185 + Math.abs(i - 7) * 4);
+        else if (a.move === 2) for (const d of [-1, 1]) addAlien('mini', a.x + d * 80, a.y + 40, { vx: d * 140 });
+        else { a.charge = 0.01; a.beams = Q.fog > 0 ? [rnd(40, VW - 40)] : [Q.x, clamp(Q.x + (Q.x > VW / 2 ? -190 : 190), 40, VW - 40)]; }
       }
     }
     if (a.boss) continue;
-    if (Math.hypot(a.x - Q.x, a.y - PY) < a.r + 20) { a.dead = true; puff(a.x, a.y, '#ff9a6a', 16); hurt(14); }
-    else if (a.y > VH + 30) { a.dead = true; hurt(8); }
+    if (Math.hypot(a.x - Q.x, a.y - PY) < a.r + 20) { a.dead = true; boom(a.x, a.y, a.r * 0.8); hurt(18); }
+    else if (a.y > VH + 30) { a.dead = true; hurt(10); }
   }
   // seeds
   for (const s of Q.shots) {
@@ -4175,7 +4198,7 @@ function updateSpace(dt) {
   for (const b of Q.bombs) {
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (leaves.some(([x, y]) => Math.hypot(x - b.x, y - b.y) < 26)) { b.dead = true; puff(b.x, b.y, '#9fe66a', 6, 140); }
-    else if (Math.hypot(b.x - Q.x, b.y - PY) < 29) { b.dead = true; puff(b.x, b.y, '#ff6a8a', 12); hurt(10); }
+    else if (Math.hypot(b.x - Q.x, b.y - PY) < 29) { b.dead = true; puff(b.x, b.y, '#ff6a8a', 12); hurt(13); }
   }
   Q.bombs = Q.bombs.filter(b => !b.dead && b.y < VH + 20 && b.x > -20 && b.x < VW + 20);
   // power-ups
@@ -4201,7 +4224,7 @@ function guardLeaves() {
 function retrySpace() {
   const O = S.orbit, Q = S.space;
   O.hp = O.max; O.wave = Math.max(1, O.wave - 1);
-  Object.assign(Q, { phase: 'play', fog: 0, cloud: 100, aliens: [], shots: [], bombs: [], drops: [], rapid: 0, spread: 0, shield: 1, combo: 0 });
+  Object.assign(Q, { phase: 'play', fog: 0, cloud: 100, aliens: [], shots: [], bombs: [], drops: [], booms: [], debris: [], rapid: 0, spread: 0, shield: 1, combo: 0 });
   beginWave();
 }
 const cardAt = i => {                                 // side by side, or stacked on a tall screen
@@ -4239,35 +4262,310 @@ function spaceKey(e) {
 }
 
 // ----- drawing the battle -----
-function drawUfo(a) {
-  const r = a.r, t = a.t + a.ph, y = a.y + Math.sin(t * 4) * 3;
-  ctx.save(); ctx.translate(a.x, y); ctx.rotate(Math.sin(t * 2) * 0.08);
-  const dot = (x, y, rx, ry, col, rot = 0) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, 7); ctx.fill(); };
-  const eyes = (ey, gap, size) => { for (const k of [-1, 1]) { dot(k * gap, ey, size, size * 1.35, '#111', k * 0.45); dot(k * gap - 1, ey - size * 0.4, size * 0.3, size * 0.3, '#fff'); } };
-  const shell = (mid) => { const g = ctx.createLinearGradient(0, -r * 0.3, 0, r * 0.4); g.addColorStop(0, '#f2f6ff'); g.addColorStop(0.5, mid); g.addColorStop(1, '#2c3042'); return g; };
-  if (a.kind === 'splitter' || a.kind === 'mini') {                   // a wobbly space jelly
-    const w = 1 + Math.sin(t * 5) * 0.08;
-    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, 2, 0, 0, r); g.addColorStop(0, '#e6c4ff'); g.addColorStop(1, '#7a3fc0');
-    for (let i = -2; i <= 2; i++) { ctx.strokeStyle = '#9a62d8'; ctx.lineWidth = r * 0.13; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(i * r * 0.3, r * 0.3); ctx.quadraticCurveTo(i * r * 0.4 + Math.sin(t * 6 + i) * 6, r * 0.75, i * r * 0.34, r * 0.95); ctx.stroke(); }
-    dot(0, 0, r * w, r * 0.78 / w, g);
-    eyes(-r * 0.08, r * 0.3, r * 0.15);
-  } else if (a.kind === 'diver') {                                   // a pointed dive ship
-    ctx.fillStyle = shell('#e0574a'); ctx.beginPath(); ctx.moveTo(0, r * 1.1); ctx.quadraticCurveTo(-r * 0.4, 0, -r * 1.15, -r * 0.6); ctx.quadraticCurveTo(0, -r * 0.3, r * 1.15, -r * 0.6); ctx.quadraticCurveTo(r * 0.4, 0, 0, r * 1.1); ctx.fill();
-    dot(0, -r * 0.18, r * 0.36, r * 0.36, '#8fe86a'); eyes(-r * 0.2, r * 0.14, r * 0.09);
-  } else {
-    dot(0, -r * 0.2, r * 0.5, r * 0.55, 'rgba(160,230,255,.35)');
-    dot(0, -r * 0.4, r * 0.24, r * 0.27, a.kind === 'tank' ? '#ffd06a' : '#8fe86a'); eyes(-r * 0.43, r * 0.1, r * 0.07);
-    dot(0, 0, r, r * 0.36, shell(a.boss ? '#a46bd6' : a.kind === 'tank' ? '#c7862f' : '#8f9bb3'));
-    for (let i = 0; i < 6; i++) dot(-r * 0.75 + i * r * 0.3, r * 0.08 + Math.sin(i / 5 * Math.PI) * r * 0.1, r * 0.06, r * 0.06, (Math.floor(t * 2) + i) % 2 ? '#ffe45c' : '#5cf0ff');
-    if (a.kind === 'tank') { ctx.strokeStyle = '#ffd98a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -r * 0.06, r * 0.72, r * 0.2, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); }
-  }
-  if (a.hit > 0) { ctx.globalAlpha = 0.45; dot(0, 0, r * 0.9, r * 0.45, '#fff'); ctx.globalAlpha = 1; }
-  ctx.restore();
-  if (!a.boss && a.hp < a.max && a.max > 3) { ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(a.x - 22, y - r * 0.8 - 8, 44, 5); ctx.fillStyle = '#ffb347'; ctx.fillRect(a.x - 22, y - r * 0.8 - 8, 44 * a.hp / a.max, 5); }
+// Everything heavy is painted once onto its own sheet and then stamped, so the battle stays fast.
+const sheetOf = (w, h, k, paint) => { const c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const g = c.getContext('2d'); g.scale(k, k); paint(g, w, h); return c; };
+const grain = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+const GLOWS = {};
+function glowSprite(col) {                              // a white-hot centre fading through a colour: the stuff of all energy
+  return GLOWS[col] || (GLOWS[col] = sheetOf(128, 128, 1, g => {
+    const q = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(0.18, `rgba(${col},.95)`); q.addColorStop(0.5, `rgba(${col},.32)`); q.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = q; g.fillRect(0, 0, 128, 128);
+  }));
 }
+function glow(col, x, y, rx, ry = rx, alpha = 1, rot = 0) {
+  if (alpha <= 0 || rx <= 0) return;
+  ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot);
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= Math.min(1, alpha);
+  ctx.drawImage(glowSprite(col), -rx, -ry, rx * 2, ry * 2);
+  ctx.restore();
+}
+
+// ----- the fleet, nose down, lit from the upper left -----
+const SHIP_R = { grunt: 31, diver: 28, tank: 52, splitter: 37, mini: 21, sniper: 35, boss: 104 };
+const ENGINES = {   // [x, y, size] in ship radii; exhaust streams upward
+  grunt: [[-0.4, -0.98, 0.2], [0.4, -0.98, 0.2]], diver: [[0, -0.92, 0.3]], tank: [[-0.62, -0.64, 0.17], [-0.24, -0.62, 0.17], [0.24, -0.62, 0.17], [0.62, -0.64, 0.17]],
+  splitter: [[0, -1.05, 0.22]], mini: [[0, -0.7, 0.3]], sniper: [[-0.45, -0.85, 0.2], [0.45, -0.85, 0.2]], boss: [[-0.7, -0.45, 0.11], [-0.42, -0.55, 0.13], [0, -0.6, 0.15], [0.42, -0.55, 0.13], [0.7, -0.45, 0.11]]
+};
+const ENGINE_COL = { grunt: '90,180,255', diver: '255,140,40', tank: '255,120,70', splitter: '190,110,255', mini: '255,80,90', sniper: '80,240,255', boss: '120,170,255' };
+const HULLS = {};
+function paintHull(g, kind) {
+  const metal = (stops, x0 = -1, y0 = -0.6, x1 = 1, y1 = 0.5) => { const q = g.createLinearGradient(x0, y0, x1, y1); stops.forEach((c, i) => q.addColorStop(i / (stops.length - 1), c)); return q; };
+  const STEEL = ['#e8eef7', '#9aa8bd', '#5b667c', '#303749', '#171b27'], DARK = ['#8d97ab', '#4a5368', '#272d3d', '#141824'];
+  const poly = (pts, fill, edge = '#0b0e16', w = 0.045) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = edge; g.lineWidth = w; g.stroke(); };
+  const both = (pts, fill, edge, w) => { poly(pts, fill, edge, w); poly(pts.map(([x, y]) => [-x, y]), fill, edge, w); };
+  const line = (pts, col, w = 0.022) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+  const seams = pts => { for (const s of [1, -1]) { line(pts.map(([x, y]) => [x * s, y]), 'rgba(0,0,0,.55)'); line(pts.map(([x, y]) => [x * s + 0.02, y + 0.02]), 'rgba(255,255,255,.28)', 0.012); } };
+  const disc = (x, y, rx, ry, fill, edge, w = 0.035) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fillStyle = fill; g.fill(); if (edge) { g.strokeStyle = edge; g.lineWidth = w; g.stroke(); } };
+  const lamp = (x, y, col, r = 0.04) => { const q = g.createRadialGradient(x, y, 0, x, y, r * 2.6); q.addColorStop(0, '#fff'); q.addColorStop(0.35, col); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.beginPath(); g.arc(x, y, r * 2.6, 0, 7); g.fill(); };
+  const glass = (x, y, rx, ry, col, deep) => { const q = g.createRadialGradient(x - rx * 0.4, y - ry * 0.4, 0, x, y, Math.max(rx, ry) * 1.2); q.addColorStop(0, '#fff'); q.addColorStop(0.2, col); q.addColorStop(1, deep); disc(x, y, rx, ry, q, '#0b0e16'); g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(x - rx * 0.35, y - ry * 0.35, rx * 0.2, ry * 0.28, 0.5, 0, 7); g.fill(); };
+  const nozzles = () => { for (const [x, y, s] of ENGINES[kind]) { disc(x, y + s * 0.3, s * 0.85, s * 0.5, metal(DARK, x - s, y, x + s, y), '#07090f'); disc(x, y, s * 0.6, s * 0.28, `rgb(${ENGINE_COL[kind]})`); } };
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  if (kind === 'grunt') {                                  // twin-engine interceptor
+    both([[0.26, -0.86], [0.52, -0.86], [0.56, 0.02], [0.24, 0.1]], metal(DARK, 0.2, 0, 0.6, 0));
+    both([[0.14, -0.42], [1.16, -0.62], [1.14, -0.28], [0.62, 0.2], [0.2, 0.44]], metal(STEEL));
+    both([[0.3, -0.36], [1.05, -0.53], [1.04, -0.4], [0.32, -0.2]], '#c8313a', '#4a0d12', 0.025);
+    both([[1.05, -0.66], [1.22, -0.66], [1.2, 0.26], [1.14, 0.42], [1.08, 0.26]], metal(DARK, 1.05, 0, 1.22, 0));
+    seams([[0.5, -0.2], [0.72, 0.06]]); seams([[0.78, -0.5], [0.86, -0.1]]);
+    poly([[0, 1.18], [0.17, 0.72], [0.31, 0.16], [0.27, -0.56], [0.1, -0.8], [-0.1, -0.8], [-0.27, -0.56], [-0.31, 0.16], [-0.17, 0.72]], metal(STEEL, -0.32, 0, 0.32, 0.2));
+    seams([[0.2, 0.5], [0.04, 0.95]]); seams([[0.26, -0.1], [0, -0.04]]);
+    glass(0, 0.34, 0.14, 0.33, '#ffb347', '#5a1c04');
+    lamp(1.16, 0.4, '#ff4a4a'); lamp(-1.16, 0.4, '#ff4a4a'); nozzles();
+  } else if (kind === 'diver') {                            // needle-nosed striker
+    both([[0.1, -0.05], [1.02, -0.78], [0.82, -0.3], [0.2, 0.34]], metal(['#ffd9a8', '#d9782e', '#8a3a14', '#3a1608']));
+    both([[0.08, 0.5], [0.5, 0.34], [0.14, 0.82]], metal(STEEL));
+    both([[0.12, -0.62], [0.42, -0.98], [0.34, -0.5]], metal(DARK));
+    poly([[0, 1.42], [0.11, 0.72], [0.22, -0.05], [0.18, -0.72], [0, -0.86], [-0.18, -0.72], [-0.22, -0.05], [-0.11, 0.72]], metal(STEEL, -0.24, 0, 0.24, 0.3));
+    for (const s of [1, -1]) line([[0.2 * s, 0.14], [0.78 * s, -0.5]], '#ffd24a', 0.05);
+    line([[0, 1.25], [0, 0.55]], '#ffd24a', 0.035); glass(0, 0.18, 0.1, 0.3, '#ff6a3a', '#3a0500'); nozzles();
+  } else if (kind === 'tank') {                             // armoured gunship
+    both([[0.95, -0.42], [1.3, -0.3], [1.28, 0.42], [1.05, 0.55], [0.94, 0.3]], metal(DARK, 0.9, -0.4, 1.3, 0.4));
+    poly([[0, 0.82], [0.46, 0.66], [1.08, 0.18], [1.06, -0.36], [0.62, -0.58], [-0.62, -0.58], [-1.06, -0.36], [-1.08, 0.18], [-0.46, 0.66]], metal(['#f1e2c4', '#b49463', '#6e5636', '#3a2c1c', '#1c150d']));
+    poly([[0, 0.55], [0.34, 0.42], [0.72, 0.05], [0.66, -0.34], [-0.66, -0.34], [-0.72, 0.05], [-0.34, 0.42]], metal(['#d9c49a', '#8a704a', '#4a3a24']), '#140e07', 0.035);
+    seams([[0.74, 0.14], [1.02, 0.08]]); seams([[0.46, 0.66], [0.34, 0.42]]); seams([[0.62, -0.56], [0.5, -0.34]]);
+    for (const [x, y] of [[-0.62, 0.22], [0, 0.4], [0.62, 0.22]]) { poly([[x - 0.065, y], [x + 0.065, y], [x + 0.05, y + 0.56], [x - 0.05, y + 0.56]], metal(DARK, x - 0.07, 0, x + 0.07, 0)); disc(x, y, 0.2, 0.2, metal(STEEL, x - 0.2, y - 0.2, x + 0.2, y + 0.2), '#0b0e16'); lamp(x, y + 0.56, '#ff5a2a', 0.035); }
+    for (let i = -4; i <= 4; i++) disc(i * 0.12, -0.18, 0.032, 0.05, '#ffe9a0');
+    glass(0, -0.02, 0.17, 0.11, '#ffd06a', '#4a2a00'); lamp(1.18, 0.5, '#ffb02a'); lamp(-1.18, 0.5, '#ffb02a'); nozzles();
+  } else if (kind === 'splitter' || kind === 'mini') {
+    if (kind === 'splitter') {                              // brood carrier: a clawed ring around a living core
+      for (let i = 0; i < 6; i++) { g.save(); g.rotate(i * Math.PI / 3 + 0.52); poly([[0.82, -0.2], [1.28, -0.06], [1.02, 0.02], [1.22, 0.2], [0.8, 0.22]], metal(['#cdb8ee', '#6a4aa0', '#2a1848'])); g.restore(); }
+      g.beginPath(); g.arc(0, 0, 0.98, 0, Math.PI * 2); g.moveTo(0.54, 0); g.arc(0, 0, 0.54, 0, Math.PI * 2); g.fillStyle = metal(['#e9def9', '#8d78b4', '#453562', '#181028']); g.fill('evenodd'); g.strokeStyle = '#0d0818'; g.lineWidth = 0.05; for (const R of [0.98, 0.54]) { g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.stroke(); }
+      for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; line([[Math.cos(a) * 0.56, Math.sin(a) * 0.56], [Math.cos(a) * 0.96, Math.sin(a) * 0.96]], 'rgba(0,0,0,.45)'); }
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.26; lamp(Math.cos(a) * 0.76, Math.sin(a) * 0.76, '#d26bff', 0.035); }
+      disc(0, 0, 0.54, 0.54, '#14072a'); nozzles();
+    } else {                                               // hunter drone
+      for (let i = 0; i < 3; i++) { g.save(); g.rotate(i * Math.PI * 2 / 3); poly([[-0.22, 0.2], [0, 1.3], [0.22, 0.2]], metal(STEEL, -0.3, 0, 0.3, 0.6)); line([[0, 0.5], [0, 1.05]], '#ff3b4a', 0.07); g.restore(); }
+      disc(0, 0, 0.66, 0.66, metal(STEEL, -0.6, -0.6, 0.6, 0.6), '#0b0e16', 0.07); disc(0, 0, 0.4, 0.4, '#190306'); lamp(0, 0.05, '#ff2a3a', 0.13); nozzles();
+    }
+  } else if (kind === 'sniper') {                           // lance ship: a railgun with a pilot
+    both([[0.22, -0.5], [1.0, -0.92], [0.92, -0.42], [0.34, 0.0]], metal(['#c8fbff', '#3f9fb0', '#144452', '#07181f']));
+    both([[0.22, -0.2], [0.44, -0.1], [0.42, 0.95], [0.3, 1.34], [0.22, 0.9]], metal(STEEL, 0.2, 0, 0.46, 0));
+    for (const y of [0.22, 0.52, 0.82]) line([[-0.24, y], [0.24, y]], '#1f6a7a', 0.07);
+    poly([[0, 0.12], [0.34, -0.1], [0.56, -0.7], [0.2, -0.86], [-0.2, -0.86], [-0.56, -0.7], [-0.34, -0.1]], metal(STEEL, -0.5, -0.4, 0.5, 0.2));
+    seams([[0.34, -0.2], [0.12, -0.74]]); glass(0, -0.42, 0.17, 0.24, '#5ff2ff', '#02303a');
+    lamp(0.31, 1.32, '#5ff2ff', 0.05); lamp(-0.31, 1.32, '#5ff2ff', 0.05); nozzles();
+  } else {                                                  // the mothership: a dreadnought
+    const HULL = ['#eee6fb', '#a18cc4', '#5d4a80', '#32264c', '#150f24'];
+    both([[0.3, -0.42], [1.3, -0.36], [1.42, -0.06], [1.12, 0.16], [1.18, 0.5], [0.94, 0.8], [0.86, 0.34], [0.34, 0.34]], metal(HULL, -1.4, -0.5, 1.4, 0.6), '#0a0712', 0.022);
+    both([[0.62, -0.3], [1.2, -0.27], [1.22, -0.1], [0.7, -0.02]], metal(DARK), '#0a0712', 0.012);
+    for (const s of [1, -1]) { line([[0.5 * s, 0.22], [1.0 * s, 0.14], [1.04 * s, 0.6]], '#d46bff', 0.022); for (let i = 0; i < 7; i++) disc(s * (0.7 + i * 0.07), 0.06, 0.012, 0.018, '#ffe9a0'); }
+    disc(0, -0.04, 0.82, 0.56, metal(HULL, -0.8, -0.55, 0.8, 0.5), '#0a0712', 0.022);
+    disc(0, -0.08, 0.62, 0.4, metal(['#b9a6da', '#55437a', '#221a38']), '#0a0712', 0.016);
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; line([[Math.cos(a) * 0.62, -0.08 + Math.sin(a) * 0.4], [Math.cos(a) * 0.81, -0.04 + Math.sin(a) * 0.55]], 'rgba(0,0,0,.5)', 0.012); }
+    for (let i = -8; i <= 8; i++) disc(i * 0.068, -0.4 + i * i * 0.0022, 0.016, 0.024, i % 3 ? '#ffe9a0' : '#8fe8ff');
+    poly([[-0.26, 0.4], [0.26, 0.4], [0.12, 0.72], [0, 0.98], [-0.12, 0.72]], metal(HULL, -0.3, 0.4, 0.3, 0.9), '#0a0712', 0.02);
+    for (const [x, y] of [[-0.55, 0.28], [0.55, 0.28], [-1.02, 0.3], [1.02, 0.3]]) { poly([[x - 0.035, y], [x + 0.035, y], [x + 0.025, y + 0.3], [x - 0.025, y + 0.3]], metal(DARK, x - 0.04, 0, x + 0.04, 0), '#0a0712', 0.012); disc(x, y, 0.11, 0.11, metal(STEEL, x - 0.1, y - 0.1, x + 0.1, y + 0.1), '#0a0712', 0.016); lamp(x, y + 0.3, '#ff4a8a', 0.02); }
+    disc(0, 0.02, 0.27, 0.27, metal(STEEL, -0.27, -0.25, 0.27, 0.29), '#0a0712', 0.02); disc(0, 0.02, 0.2, 0.2, '#12061f');
+    nozzles();
+  }
+}
+function hullSprite(kind) {
+  const r = SHIP_R[kind];
+  return HULLS[kind] || (HULLS[kind] = sheetOf(r * 3.2, r * 3.2, 2.5, g => { g.translate(r * 1.6, r * 1.6); g.scale(r, r); paintHull(g, kind); }));
+}
+function drawShip(a) {
+  const r = a.r, k = a.kind, t = a.t + a.ph, y = a.y + Math.sin(t * 3) * 2.5, clock = performance.now() / 1000;
+  const tilt = k === 'diver' && a.vx ? clamp(-a.vx / Math.max(120, a.vy) * 0.8, -0.8, 0.8) : Math.sin(t * 1.7) * (k === 'boss' ? 0.02 : 0.07);
+  ctx.save(); ctx.translate(a.x, y); ctx.rotate(tilt);
+  const col = ENGINE_COL[k], fierce = k === 'diver' && a.t > 1.5 ? 1.9 : 1;
+  for (const [ex, ey, s] of ENGINES[k]) {                       // exhaust plumes
+    const f = (0.85 + 0.25 * Math.sin(clock * 37 + ex * 9 + a.ph * 5)) * fierce;
+    glow(col, ex * r, (ey - s * 2.2 * f) * r, s * r * 1.1, s * r * 3.6 * f, 0.85);
+    glow(col, ex * r, (ey - s * 0.3) * r, s * r * 1.5, s * r * 1.1);
+  }
+  const img = hullSprite(k); ctx.drawImage(img, -r * 1.6, -r * 1.6, r * 3.2, r * 3.2);
+  if (k === 'splitter') {                                        // the living core
+    const beat = 1 + Math.sin(t * 5) * 0.14;
+    glow('200,90,255', 0, 0, r * 0.72 * beat);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(240,200,255,.8)'; ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(0, 0, r * 0.46, r * 0.17, clock * (1.4 + i * 0.6) + i * 2.1, 0, 7); ctx.stroke(); }
+    ctx.restore();
+  } else if (k === 'sniper') {
+    const c = a.charge || 0;
+    glow('90,240,255', 0, r * 0.95, r * (0.18 + c * 0.55), r * (0.18 + c * 0.55), 0.5 + c * 0.5);
+    for (let i = 0; i < 3 && c > 0; i++) glow('200,255,255', Math.sin(clock * 30 + i * 2) * r * 0.14, r * (0.25 + i * 0.3), r * 0.14 * c);
+  } else if (k === 'boss') {
+    const beat = 1 + Math.sin(clock * 4) * 0.1;
+    glow(a.hp < a.max / 2 ? '255,80,80' : '200,100,255', 0, r * 0.02, r * 0.42 * beat);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(230,190,255,.75)'; ctx.lineWidth = 2.2;
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(0, r * 0.02, r * (0.13 + i * 0.05), clock * (2 - i) + i, clock * (2 - i) + i + 3.6); ctx.stroke(); }
+    ctx.restore();
+    for (let i = 0; i < 18; i++) { const q = i * Math.PI / 9 + clock * 0.7; glow((i + Math.floor(clock * 4)) % 3 ? '90,230,255' : '255,220,90', Math.cos(q) * r * 0.72, r * -0.05 + Math.sin(q) * r * 0.48, 7, 7, Math.sin(q) > -0.4 ? 0.95 : 0.35); }
+  }
+  if (a.hit > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= 0.85; ctx.drawImage(img, -r * 1.6, -r * 1.6, r * 3.2, r * 3.2); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.restore();
+  if (a.shield > 0) {                                            // a hexagonal force field
+    const R = r * 1.35;
+    ctx.save(); ctx.translate(a.x, y); ctx.globalCompositeOperation = 'lighter';
+    const q = ctx.createRadialGradient(0, 0, R * 0.55, 0, 0, R); q.addColorStop(0, 'rgba(60,160,255,0)'); q.addColorStop(0.85, 'rgba(80,190,255,.3)'); q.addColorStop(1, 'rgba(190,240,255,.7)');
+    ctx.fillStyle = q; ctx.beginPath(); for (let i = 0; i <= 6; i++) { const b = i * Math.PI / 3 + clock * 0.8; ctx.lineTo(Math.cos(b) * R, Math.sin(b) * R); } ctx.fill();
+    ctx.strokeStyle = 'rgba(170,230,255,.8)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.restore();
+  }
+  if (!a.boss && a.hp < a.max && a.max > 3) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(a.x - 24, y - r * 1.25 - 8, 48, 5); ctx.fillStyle = '#ffb347'; ctx.fillRect(a.x - 24, y - r * 1.25 - 8, 48 * a.hp / a.max, 5); }
+}
+
+// ----- beams, blasts and wreckage -----
+function beamPath(a) { const x0 = a.x, y0 = a.y + a.r * (a.boss ? 0.4 : 1), x1 = a.lockX + (a.lockX - a.x) * (VH - PY) / Math.max(60, PY - y0), y1 = VH; return [x0, y0, x1, y1]; }
+function drawBeam(a, clock) {
+  const list = a.boss ? a.beams : a.lockX === undefined ? null : [a.lockX];
+  if (!list || !(a.charge > 0 || a.firing > 0)) return;
+  for (const lockX of list) {
+    const [x0, y0, x1, y1] = beamPath({ x: a.x, y: a.y, r: a.r, boss: a.boss, lockX });
+    const len = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(y1 - y0, x1 - x0);
+    ctx.save(); ctx.translate(x0, y0); ctx.rotate(ang); ctx.globalCompositeOperation = 'lighter';
+    if (a.firing > 0) {
+      const w = 17 * Math.min(1, a.firing / 0.12) * (1 + 0.18 * Math.sin(clock * 60));
+      for (const [col, k] of [['rgba(60,200,255,.28)', 2.2], ['rgba(90,230,255,.6)', 1.15], ['rgba(255,255,255,.95)', 0.45]]) { ctx.fillStyle = col; ctx.fillRect(0, -w * k / 2, len, w * k); }
+      ctx.strokeStyle = 'rgba(220,255,255,.85)'; ctx.lineWidth = 1.6;
+      for (const s of [1, -1]) { ctx.beginPath(); for (let d = 0; d <= len; d += 22) ctx.lineTo(d, s * (6 + grain(d, Math.floor(clock * 30)) * 14)); ctx.stroke(); }
+    } else {                                             // the warning: get out of the way
+      ctx.setLineDash([14, 10]); ctx.lineDashOffset = -clock * 90; ctx.strokeStyle = `rgba(255,70,90,${0.35 + 0.5 * a.charge})`; ctx.lineWidth = 2 + 2 * a.charge;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, 0); ctx.stroke();
+    }
+    ctx.restore();
+    if (a.firing > 0) { glow('90,230,255', x0, y0, 36); const u = (PY - y0) / (y1 - y0); glow('90,230,255', lerp(x0, x1, u), PY, 40, 26, 0.9); }
+  }
+}
+function boom(x, y, size, col = '255,150,50', shards = 8) {
+  const Q = S.space;
+  Q.booms.push({ x, y, s: size, t: 0, col, seed: rnd(0, 99) });
+  for (let i = 0; i < shards; i++) Q.debris.push({ x, y, vx: rnd(-1, 1) * size * 9, vy: rnd(-1, 1) * size * 9, a: rnd(0, 6), va: rnd(-12, 12), life: rnd(0.6, 1.3), s: rnd(0.1, 0.26) * size });
+  if (Q.debris.length > 260) Q.debris.splice(0, Q.debris.length - 260);
+  if (Q.booms.length > 30) Q.booms.shift();
+}
+function drawBlasts() {
+  const Q = S.space;
+  for (const b of Q.booms) {
+    const u = b.t / 0.75, out = 1 - Math.pow(1 - u, 3), s = b.s;
+    for (let i = 0; i < 7; i++) {                          // smoke first, fire on top
+      const a = grain(i, b.seed) * 7, d = s * (0.2 + grain(i + 3, b.seed) * 1.1) * out;
+      if (u > 0.3) { ctx.globalAlpha = 0.3 * (1 - u); ctx.fillStyle = '#2a2430'; ctx.beginPath(); ctx.arc(b.x + Math.cos(a) * d * 1.2, b.y + Math.sin(a) * d * 1.2, s * (0.3 + u * 0.5), 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+      glow(i % 3 ? b.col : '255,70,30', b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, s * (1.15 - u * 0.55), s * (1.15 - u * 0.55), (1 - u) * 0.95);
+    }
+    if (u < 0.3) glow('255,240,200', b.x, b.y, s * 3.6 * (1 - u * 2), s * 3.6 * (1 - u * 2), 1 - u * 3);
+    if (u < 0.2) { glow('255,240,210', b.x, b.y, s * 5 * (1 - u * 4), 3, 1); glow('255,240,210', b.x, b.y, 3, s * 3 * (1 - u * 4), 1); }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(${b.col},${0.7 * (1 - u)})`; ctx.lineWidth = Math.max(1, s * 0.24 * (1 - u)); ctx.beginPath(); ctx.arc(b.x, b.y, s * 3.1 * out, 0, 7); ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${0.6 * (1 - u)})`; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+  }
+  for (const d of Q.debris) {                               // tumbling hull plates, still hot
+    ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.a); ctx.globalAlpha = Math.min(1, d.life * 2);
+    ctx.fillStyle = grain(d.s, 1) > 0.5 ? '#8c97ac' : '#4a5266';
+    ctx.beginPath(); ctx.moveTo(-d.s, -d.s * 0.5); ctx.lineTo(d.s, -d.s * 0.2); ctx.lineTo(d.s * 0.2, d.s * 0.8); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,150,60,.9)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+    glow('255,130,40', d.x, d.y, d.s * 1.3, d.s * 1.3, d.life * 0.6);
+  }
+}
+
+// ----- the sky: nebulae, stars and real-looking worlds -----
+let nebula = null;
+function nebulaSheet() {
+  if (nebula && nebula.width === VW && nebula.height === VH) return nebula;
+  return nebula = sheetOf(VW, VH, 1, g => {
+    const base = g.createLinearGradient(0, 0, 0, VH); base.addColorStop(0, '#03040f'); base.addColorStop(0.5, '#090a22'); base.addColorStop(1, '#04050f');
+    g.fillStyle = base; g.fillRect(0, 0, VW, VH);
+    const blob = (x, y, r, col, a) => { for (const dy of [-VH, 0, VH]) { const q = g.createRadialGradient(x, y + dy, 0, x, y + dy, r); q.addColorStop(0, `rgba(${col},${a})`); q.addColorStop(0.55, `rgba(${col},${a * 0.4})`); q.addColorStop(1, `rgba(${col},0)`); g.fillStyle = q; g.fillRect(x - r, y + dy - r, r * 2, r * 2); } };
+    g.globalCompositeOperation = 'lighter';
+    [['150,40,170', 0.18, 0.22], ['30,90,200', 0.78, 0.4], ['20,150,160', 0.3, 0.68], ['190,50,90', 0.85, 0.86], ['90,50,200', 0.55, 0.1]].forEach(([col, fx, fy], n) => {
+      for (let i = 0; i < 46; i++) { const a = grain(i, n) * 6.28, d = Math.pow(grain(i, n + 9), 0.8) * VW * 0.3; blob(fx * VW + Math.cos(a) * d * 1.3, fy * VH + Math.sin(a) * d * 0.55, 20 + grain(i, n + 4) * 90, col, 0.035 + grain(i, n + 7) * 0.05); }
+    });
+    g.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 70; i++) blob(grain(i, 21) * VW, grain(i, 22) * VH, 14 + grain(i, 23) * 44, '2,2,10', 0.16);   // dust lanes
+    for (let i = 0; i < 700; i++) { const s = grain(i, 31); g.fillStyle = `rgba(${['255,255,255', '190,215,255', '255,225,190'][i % 3]},${0.25 + s * 0.6})`; g.fillRect(grain(i, 32) * VW, grain(i, 33) * VH, s > 0.93 ? 2 : 1, s > 0.93 ? 2 : 1); }
+    for (let i = 0; i < 16; i++) {
+      const x = grain(i, 41) * VW, y = grain(i, 42) * VH, r = 5 + grain(i, 43) * 10;
+      g.drawImage(glowSprite(['120,170,255', '255,200,140', '210,160,255'][i % 3]), x - r, y - r, r * 2, r * 2);
+      g.strokeStyle = 'rgba(220,235,255,.35)'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(x - r * 1.7, y); g.lineTo(x + r * 1.7, y); g.moveTo(x, y - r * 1.7); g.lineTo(x, y + r * 1.7); g.stroke();
+    }
+  });
+}
+function drawDeepSpace(clock) {
+  const img = nebulaSheet(), y = (clock * 7) % VH;
+  ctx.drawImage(img, 0, y); ctx.drawImage(img, 0, y - VH);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 60; i++) {                            // near stars streak past
+    const sp = 70 + grain(i, 51) * 190, x = grain(i, 52) * VW, sy = (grain(i, 53) * VH + clock * sp) % (VH + 40) - 20, len = sp * 0.06;
+    ctx.fillStyle = `rgba(170,200,255,${0.12 + grain(i, 54) * 0.3})`; ctx.fillRect(x, sy - len, 1.4, len);
+    ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillRect(x - 0.2, sy - 1, 1.8, 1.8);
+  }
+  ctx.restore();
+}
+const PLANETS = {
+  'the Moon': { r: 58, c: ['#f4f4f6', '#a9abb6', '#4a4c5a'], air: '200,210,230' }, Mars: { r: 52, c: ['#ffb184', '#c4532c', '#4e1708'], air: '255,150,110' },
+  Jupiter: { r: 118, c: ['#f7e6c8', '#c99a68', '#5a3a20'], air: '255,220,170' }, Saturn: { r: 78, c: ['#fbeec2', '#d4b06a', '#5e4420'], air: '255,230,170', ring: true },
+  Uranus: { r: 64, c: ['#d8fbff', '#6fc3d4', '#1c4a5c'], air: '150,240,255' }, Neptune: { r: 64, c: ['#9fc0ff', '#3760d6', '#0c1a52'], air: '100,150,255' }
+};
+const WORLDS = {};
+function planetSprite(name) {
+  if (WORLDS[name]) return WORLDS[name];
+  const P = PLANETS[name], r = P.r, W = r * (P.ring ? 5 : 3);
+  return WORLDS[name] = sheetOf(W, W, 1.6, g => {
+    g.translate(W / 2, W / 2);
+    const air = g.createRadialGradient(0, 0, r * 0.92, 0, 0, r * 1.25); air.addColorStop(0, `rgba(${P.air},.45)`); air.addColorStop(1, `rgba(${P.air},0)`);
+    g.fillStyle = air; g.beginPath(); g.arc(0, 0, r * 1.25, 0, 7); g.fill();
+    const ring = (from, to) => { if (!P.ring) return; g.save(); g.rotate(-0.3); for (let i = 0; i < 22; i++) { const R = r * (1.35 + i * 0.045); g.strokeStyle = `rgba(${i % 3 ? '232,208,150' : '190,160,110'},${i === 9 || i === 10 ? 0.08 : 0.35 + grain(i, 3) * 0.45})`; g.lineWidth = r * 0.043; g.beginPath(); g.ellipse(0, 0, R, R * 0.27, 0, from, to); g.stroke(); } g.restore(); };
+    ring(Math.PI, Math.PI * 2);
+    g.save(); g.beginPath(); g.arc(0, 0, r, 0, 7); g.clip();
+    const body = g.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.1, 0, 0, r * 1.1); body.addColorStop(0, P.c[0]); body.addColorStop(0.5, P.c[1]); body.addColorStop(1, P.c[2]);
+    g.fillStyle = body; g.fillRect(-r, -r, r * 2, r * 2);
+    if (name === 'Jupiter' || name === 'Saturn') {
+      for (let i = 0; i < 15; i++) { const y = -r + i * r * 0.145; g.strokeStyle = i % 2 ? `rgba(130,70,35,${0.2 + grain(i, 5) * 0.35})` : `rgba(255,244,220,${0.14 + grain(i, 6) * 0.25})`; g.lineWidth = r * (0.04 + grain(i, 7) * 0.09); g.beginPath(); for (let x = -r; x <= r; x += 6) g.lineTo(x, y + Math.sin(x / r * 5 + i) * r * 0.018 + Math.pow(x / r, 2) * r * 0.09); g.stroke(); }
+      if (name === 'Jupiter') { g.fillStyle = 'rgba(180,70,45,.85)'; g.beginPath(); g.ellipse(r * 0.28, r * 0.32, r * 0.2, r * 0.11, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,225,200,.6)'; g.lineWidth = 2; g.stroke(); }
+    } else if (name === 'Neptune' || name === 'Uranus') {
+      for (let i = 0; i < 9; i++) { g.strokeStyle = `rgba(230,250,255,${0.05 + grain(i, 8) * 0.14})`; g.lineWidth = r * (0.03 + grain(i, 9) * 0.07); g.beginPath(); g.ellipse(0, -r + grain(i, 10) * r * 2, r * 1.2, r * 0.12, 0, 0, Math.PI); g.stroke(); }
+    } else {
+      for (let i = 0; i < (name === 'Mars' ? 45 : 60); i++) {
+        const x = (grain(i, 11) - 0.5) * 2 * r, y = (grain(i, 12) - 0.5) * 2 * r, s = r * (0.025 + Math.pow(grain(i, 13), 3) * 0.2);
+        g.fillStyle = name === 'Mars' ? 'rgba(110,35,15,.3)' : 'rgba(70,72,86,.3)'; g.beginPath(); g.ellipse(x, y, s, s * 0.85, 0, 0, 7); g.fill();
+        if (name !== 'Mars') { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, s, 0.3, 2.3); g.stroke(); }
+      }
+      if (name === 'Mars') { g.fillStyle = 'rgba(255,240,232,.85)'; g.beginPath(); g.ellipse(-r * 0.1, -r * 0.9, r * 0.38, r * 0.14, -0.1, 0, 7); g.fill(); }
+    }
+    const night = g.createRadialGradient(-r * 0.45, -r * 0.5, r * 0.5, -r * 0.2, -r * 0.2, r * 1.75); night.addColorStop(0, 'rgba(2,3,14,0)'); night.addColorStop(0.55, 'rgba(2,3,14,.45)'); night.addColorStop(1, 'rgba(2,3,14,.94)');
+    g.fillStyle = night; g.fillRect(-r, -r, r * 2, r * 2);
+    g.restore();
+    g.strokeStyle = `rgba(${P.air},.55)`; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, r - 0.5, Math.PI * 0.75, Math.PI * 1.8); g.stroke();
+    ring(0, Math.PI);
+  });
+}
+function drawPlanet(name, x, y, alpha = 1) {
+  const P = PLANETS[name], W = P.r * (P.ring ? 5 : 3);
+  ctx.globalAlpha = alpha; ctx.drawImage(planetSprite(name), x - W / 2, y - W / 2, W, W); ctx.globalAlpha = 1;
+}
+const EARTH_R = 500;
+let earth = null;
+function earthSprite() {
+  const R = EARTH_R, W = R * 2.16;
+  return earth || (earth = sheetOf(W, W, 1, g => {
+    g.translate(W / 2, W / 2);
+    const air = g.createRadialGradient(0, 0, R * 0.96, 0, 0, R * 1.075); air.addColorStop(0, 'rgba(120,200,255,.9)'); air.addColorStop(0.35, 'rgba(70,150,255,.45)'); air.addColorStop(1, 'rgba(40,90,255,0)');
+    g.fillStyle = air; g.beginPath(); g.arc(0, 0, R * 1.075, 0, 7); g.fill();
+    g.save(); g.beginPath(); g.arc(0, 0, R, 0, 7); g.clip();
+    const sea = g.createRadialGradient(-R * 0.3, -R * 0.75, R * 0.1, 0, 0, R * 1.15); sea.addColorStop(0, '#4fb4e8'); sea.addColorStop(0.45, '#1c6fc0'); sea.addColorStop(1, '#06224e');
+    g.fillStyle = sea; g.fillRect(-R, -R, R * 2, R * 2);
+    const land = (cx, cy, rad, col, seed) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2, d = rad * (0.55 + grain(i % 28, seed) * 0.75); g.lineTo(cx + Math.cos(a) * d * 1.35, cy + Math.sin(a) * d * 0.8); } g.fill(); };
+    [[-0.12, -0.86, 0.17], [0.42, -0.72, 0.13], [-0.55, -0.55, 0.2], [0.15, -0.45, 0.22], [0.66, -0.3, 0.17], [-0.2, 0.1, 0.3], [0.45, 0.4, 0.24]].forEach(([x, y, s], n) => {
+      land(x * R, y * R, s * R, '#3f8a46', n + 60); land(x * R + 8, y * R + 4, s * R * 0.62, '#6f9a4a', n + 70); land(x * R - 6, y * R + 10, s * R * 0.3, '#a89258', n + 80);
+    });
+    for (let i = 0; i < 90; i++) {                            // swirls of cloud
+      const x = (grain(i, 90) - 0.5) * 2 * R, y = (grain(i, 91) - 0.5) * 2 * R, w = 20 + grain(i, 92) * 80;
+      g.strokeStyle = `rgba(255,255,255,${0.08 + grain(i, 93) * 0.26})`; g.lineCap = 'round'; g.lineWidth = 3 + grain(i, 94) * 12;
+      g.beginPath(); g.moveTo(x - w, y); g.bezierCurveTo(x - w * 0.3, y - w * 0.28, x + w * 0.3, y + w * 0.24, x + w, y - w * 0.06); g.stroke();
+    }
+    const night = g.createRadialGradient(-R * 0.3, -R * 0.8, R * 0.5, 0, -R * 0.2, R * 1.6); night.addColorStop(0, 'rgba(1,3,16,0)'); night.addColorStop(0.55, 'rgba(1,3,16,.3)'); night.addColorStop(1, 'rgba(1,3,16,.9)');
+    g.fillStyle = night; g.fillRect(-R, -R, R * 2, R * 2);
+    g.restore();
+    g.strokeStyle = 'rgba(175,225,255,.95)'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, R - 1, 0, 7); g.stroke();
+  }));
+}
+function drawEarth(cx, cy, R) { const W = R * 2.16; ctx.drawImage(earthSprite(), cx - W / 2, cy - W / 2, W, W); }
 function dropIcon(kind, x, y, r) {
   ctx.save(); ctx.translate(x, y);
   const col = { water: '#4db8ff', sun: '#ffcb3a', spread: '#ff8fbd', shield: '#8ff0d0' }[kind];
+  const spin = performance.now() / 500;
+  ctx.strokeStyle = col; ctx.lineWidth = 2;
+  for (const tilt of [spin, -spin + 1.6]) { ctx.beginPath(); ctx.ellipse(0, 0, r * 1.35, r * 0.5, tilt, 0, 7); ctx.stroke(); }
   const g = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.7); g.addColorStop(0, col); g.addColorStop(0.55, col + 'aa'); g.addColorStop(1, col + '00');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 1.7, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
@@ -4298,9 +4596,18 @@ function drawHero(Q, t) {
   ctx.beginPath(); ctx.moveTo(...base); ctx.bezierCurveTo(...c1, ...c2, hx, hy); ctx.stroke();
   for (let i = 1; i <= 5; i++) { const [x, y] = at(i / 6.4), side = i % 2 ? 1 : -1; drawLeafShape(x, y, side < 0 ? Math.PI + 0.4 : -0.4, 42 - i * 2, 100 + i * 4, 0.85); }
   for (const [x, y, a] of guardLeaves()) drawLeafShape(x - Math.cos(a + 1.57) * 18, y - Math.sin(a + 1.57) * 18, a + 1.57, 38, 115, 1, 1.3);
-  ctx.fillStyle = T.petal || '#9fe66a';
-  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + t * 0.5; ctx.beginPath(); ctx.ellipse(hx + Math.cos(a) * 25, hy + Math.sin(a) * 25, 19, 11, a, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#ffd45a'; ctx.beginPath(); ctx.arc(hx, hy, 21, 0, 7); ctx.fill();
+  glow('120,255,150', hx, hy, 74, 74, 0.45 + 0.08 * Math.sin(t * 4));
+  const petal = T.petal || (T.head === 'sun' ? '#ffd34d' : '#9fe66a');
+  for (const [turn, len, wide, shade] of [[0.314, 30, 13, 0.55], [0, 26, 12, 1]]) for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5 + t * 0.5 + turn;
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(a);
+    const q = ctx.createLinearGradient(8, 0, len + 18, 0), c = hexRgb(petal);
+    q.addColorStop(0, css(mixc([60, 20, 30], c, 0.7 * shade))); q.addColorStop(0.55, css(mixc([20, 30, 50], c, shade))); q.addColorStop(1, css(mixc(c, [255, 255, 255], 0.55 * shade)));
+    ctx.fillStyle = q; ctx.beginPath(); ctx.moveTo(10, 0); ctx.bezierCurveTo(16, -wide * 1.2, len + 8, -wide, len + 19, 0); ctx.bezierCurveTo(len + 8, wide, 16, wide * 1.2, 10, 0); ctx.fill();
+    ctx.strokeStyle = 'rgba(40,10,30,.35)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
+  }
+  const core = ctx.createRadialGradient(hx - 7, hy - 8, 2, hx, hy, 23); core.addColorStop(0, '#fff6c0'); core.addColorStop(0.55, '#ffcf3f'); core.addColorStop(1, '#b0700c');
+  ctx.fillStyle = core; ctx.beginPath(); ctx.arc(hx, hy, 21, 0, 7); ctx.fill();
   // eyes watch the nearest alien
   let look = [0, -1], bd = Infinity;
   for (const a of Q.aliens) { const d = Math.hypot(a.x - hx, a.y - hy); if (d < bd) { bd = d; look = [(a.x - hx) / d, (a.y - hy) / d]; } }
@@ -4311,42 +4618,44 @@ function drawHero(Q, t) {
 function drawBattle() {
   const Q = S.space, O = S.orbit, up = O.h - 100, clock = performance.now() / 1000;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const bg = ctx.createLinearGradient(0, 0, 0, VH); bg.addColorStop(0, '#070a1f'); bg.addColorStop(1, '#141038');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = '#03040f'; ctx.fillRect(0, 0, VW, VH);
   if (Q.hurt > 0) ctx.translate(Math.sin(clock * 70) * Q.hurt * 14, 0);
-  for (let i = 0; i < 160; i++) {
-    const sz = 1 + i % 3 * 0.6;
-    ctx.fillStyle = `rgba(255,255,240,${0.35 + (i % 4) * 0.15})`;
-    ctx.fillRect((i * 397) % VW, ((i * 233) + clock * sz * 26) % VH, sz, sz);
-  }
-  for (const [at, x, r, col, name] of [[350, 760, 48, '#e4e6ee', 'the Moon'], [900, 140, 40, '#d0603c', 'Mars'], [1800, 800, 95, '#d9a866', 'Jupiter'], [3000, 190, 60, '#e8d18a', 'Saturn'], [4500, 770, 52, '#7fd0e0', 'Uranus'], [6500, 180, 52, '#4b74e0', 'Neptune']]) {
-    const y = 240 + (O.h - at) * 0.8;
-    if (y < -110 || y > VH + 110) continue;
-    ctx.globalAlpha = 0.55; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(x + r * 0.25, y + r * 0.15, r * 0.72, 0, 7); ctx.fill();
-    if (name === 'Saturn') { ctx.strokeStyle = '#f0d9a8'; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(x, y, r * 1.8, r * 0.42, -0.3, 0, 7); ctx.stroke(); }
-    ctx.fillStyle = '#dfe4ff'; ctx.font = '600 16px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(name, x, y + r + 20); ctx.globalAlpha = 1;
+  drawDeepSpace(clock);
+  for (const [at, x, name] of [[350, 0.79, 'the Moon'], [900, 0.16, 'Mars'], [1800, 0.82, 'Jupiter'], [3000, 0.22, 'Saturn'], [4500, 0.8, 'Uranus'], [6500, 0.2, 'Neptune']]) {
+    const y = 240 + (O.h - at) * 0.8, r = PLANETS[name].r;
+    if (y < -260 || y > VH + 260) continue;
+    drawPlanet(name, x * VW, y, 0.92);
+    ctx.fillStyle = 'rgba(223,228,255,.75)'; ctx.font = '600 16px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(name, x * VW, y + r + 22); ctx.textAlign = 'left';
   }
   const R = 900 / (1 + up / 900), top = VH - 34 + Math.min(up * 0.05, 26);
-  const halo = ctx.createRadialGradient(VW / 2, top + R, R, VW / 2, top + R, R + 34); halo.addColorStop(0, 'rgba(120,200,255,.55)'); halo.addColorStop(1, 'rgba(120,200,255,0)');
-  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(VW / 2, top + R, R + 34, 0, 7); ctx.fill();
-  ctx.fillStyle = '#2c70c4'; ctx.beginPath(); ctx.arc(VW / 2, top + R, R, 0, 7); ctx.fill();
-  ctx.fillStyle = '#4f9d46'; ctx.beginPath(); ctx.ellipse(VW / 2 - 40, top + 30, 150, 26, 0, 0, 7); ctx.ellipse(VW / 2 + 190, top + 52, 90, 18, 0.2, 0, 7); ctx.fill();
+  drawEarth(VW / 2, top + R, R);
   if (Q.phase !== 'pick') drawHero(Q, clock);
-  for (const s of Q.shots) {
-    const col = s.seek ? '255,150,205' : '255,235,120';
-    ctx.strokeStyle = `rgba(${col},.4)`; ctx.lineWidth = 7 + perk('power'); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * 0.028, s.y - s.vy * 0.028); ctx.stroke();
-    ctx.fillStyle = `rgb(${col})`; ctx.beginPath(); ctx.ellipse(s.x, s.y, 4 + perk('power'), 7 + perk('power'), Math.atan2(s.vx, -s.vy), 0, 7); ctx.fill();
+  for (const s of Q.shots) {                                // plasma seeds
+    const col = s.seek ? '255,90,200' : '255,200,60', big = 1 + perk('power') * 0.22, ang = Math.atan2(s.vx, -s.vy);
+    glow(col, s.x - s.vx * 0.022, s.y - s.vy * 0.022, 6 * big, 30 * big, 0.8, ang);
+    glow(col, s.x, s.y, 12 * big, 17 * big, 1, ang);
+    glow('255,255,230', s.x, s.y, 5 * big, 10 * big, 1, ang);
   }
-  for (const a of Q.aliens) drawUfo(a);
+  for (const a of Q.aliens) drawShip(a);
+  for (const a of Q.aliens) if (a.kind === 'sniper' || a.boss) drawBeam(a, clock);
   if (Q.fog > 0) { drawFog(clock); drawHero(Q, clock); }
-  for (const b of Q.bombs) {
-    const g = ctx.createRadialGradient(b.x, b.y, 1, b.x, b.y, 16); g.addColorStop(0, '#fff'); g.addColorStop(0.35, '#ff4a8a'); g.addColorStop(1, 'rgba(255,40,120,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, 16, 0, 7); ctx.fill();
+  for (const b of Q.bombs) {                                // enemy plasma: a hot core in a spinning shell, with a tail
+    const ang = Math.atan2(-b.vx, b.vy);
+    glow('255,40,140', b.x - b.vx * 0.05, b.y - b.vy * 0.05, 7, 30, 0.75, ang);
+    glow('255,40,120', b.x, b.y, 19);
+    glow('255,190,230', b.x, b.y, 8);
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(clock * 9 + b.x); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(255,150,220,.8)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.ellipse(0, 0, 11, 5, 0, 0, 7); ctx.stroke(); ctx.restore();
   }
+  drawBlasts();
   for (const d of Q.drops) dropIcon(d.kind, d.x + Math.sin(d.ph) * 6, d.y, 18);
-  for (const r of Q.rings) { ctx.strokeStyle = `rgba(${r.col},${clamp(r.life * 1.6, 0, 0.8)})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, 7); ctx.stroke(); }
-  for (const p of Q.sparks) { ctx.fillStyle = p.col; ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5); }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  for (const r of Q.rings) {
+    const a = clamp(r.life * 1.6, 0, 0.8);
+    for (const [w, k] of [[34, 0.18], [14, 0.4], [4, 1]]) { ctx.strokeStyle = `rgba(${r.col},${a * k})`; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, 7); ctx.stroke(); }
+  }
+  for (const p of Q.sparks) { ctx.globalAlpha = clamp(p.life * 2, 0, 1); ctx.strokeStyle = p.col; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); ctx.stroke(); }
+  ctx.restore();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (Q.hurt > 0) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, VW * 0.65); g.addColorStop(0, 'rgba(255,40,40,0)'); g.addColorStop(1, `rgba(255,40,40,${Q.hurt})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
   // scores
@@ -4402,30 +4711,26 @@ function drawSpace() {
   const t = S.space.t, k = clamp(t / 9, 0, 1), z = k * k * (3 - 2 * k);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = css(mixc([120, 190, 235], [4, 6, 20], clamp(z * 1.4, 0, 1))); ctx.fillRect(0, 0, VW, VH);
-  for (let i = 0; i < 220; i++) {
-    ctx.fillStyle = `rgba(255,255,240,${clamp(z * 1.6 - 0.5, 0, 1) * (0.5 + 0.5 * Math.sin(t * 2 + i))})`;
-    ctx.fillRect((i * 397) % VW, (i * 233) % VH, 1 + i % 2, 1 + i % 2);
-  }
+  const night = clamp(z * 1.7 - 0.55, 0, 1);
+  if (night > 0) { ctx.globalAlpha = night; drawDeepSpace(t); ctx.globalAlpha = 1; }
   // the ground curves away into a whole planet
   const R = 6000 * Math.pow(150 / 6000, z), top = lerp(VH - 100, VH - 250, z), cy = top + R, cx = VW / 2;
-  const halo = ctx.createRadialGradient(cx, cy, R, cx, cy, R + 40);
-  halo.addColorStop(0, `rgba(130,200,255,${0.6 * z})`); halo.addColorStop(1, 'rgba(130,200,255,0)');
-  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R + 40, 0, 7); ctx.fill();
-  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
-  ctx.fillStyle = css(mixc([96, 170, 70], [44, 112, 196], z)); ctx.fillRect(0, top - 5, VW, VH);
-  ctx.fillStyle = '#5aa84a';
-  for (const [dx, dy, r] of [[0, 0.12, 0.42], [-0.55, 0.7, 0.3], [0.6, 0.55, 0.36], [0.1, 1.35, 0.4]]) {
-    ctx.beginPath(); ctx.ellipse(cx + dx * R, top + dy * R, r * R, r * R * 0.6, dx, 0, 7); ctx.fill();
+  const sphere = clamp((z - 0.55) * 2.6, 0, 1);
+  if (sphere < 1) {
+    const halo = ctx.createRadialGradient(cx, cy, R, cx, cy, R + 40);
+    halo.addColorStop(0, `rgba(130,200,255,${0.6 * z})`); halo.addColorStop(1, 'rgba(130,200,255,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, R + 40, 0, 7); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+    ctx.fillStyle = css(mixc([96, 170, 70], [44, 112, 196], z)); ctx.fillRect(0, top - 5, VW, VH);
+    ctx.fillStyle = '#5aa84a';
+    for (const [dx, dy, r] of [[0, 0.12, 0.42], [-0.55, 0.7, 0.3], [0.6, 0.55, 0.36], [0.1, 1.35, 0.4]]) {
+      ctx.beginPath(); ctx.ellipse(cx + dx * R, top + dy * R, r * R, r * R * 0.6, dx, 0, 7); ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.restore();
-  // moon and a ringed planet
+  if (sphere > 0) { ctx.globalAlpha = sphere; drawEarth(cx, cy, R); ctx.globalAlpha = 1; }
   const far = clamp((z - 0.6) * 2.5, 0, 1);
-  ctx.globalAlpha = far;
-  ctx.fillStyle = '#e4e6ee'; ctx.beginPath(); ctx.arc(780, 190, 42, 0, 7); ctx.fill();
-  ctx.fillStyle = '#c3c7d4'; for (const [x, y, r] of [[768, 178, 9], [795, 200, 12], [776, 208, 5]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#d9a866'; ctx.beginPath(); ctx.arc(170, 220, 30, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#f0d9a8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(170, 220, 56, 13, -0.3, 0, 7); ctx.stroke();
-  ctx.globalAlpha = 1;
+  if (far > 0) { drawPlanet('the Moon', VW * 0.8, 190, far); drawPlanet('Saturn', VW * 0.18, 230, far); }
   // clouds rush past on the way up
   ctx.globalAlpha = clamp(1 - z * 1.7, 0, 1);
   for (let i = 0; i < 9; i++) drawCloud((i * 233) % VW, ((i * 97 + t * 170) % (VH + 80)) - 40, 0.8 + (i % 3) * 0.3, 0.9);
