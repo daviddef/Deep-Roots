@@ -5004,7 +5004,7 @@ function startSpace(reward) {
   const t = tallestPlant();
   const seen = !!S.orbit;
   if (!S.orbit) S.orbit = newOrbit();
-  S.space = { t: 0, phase: 'intro', type: t ? t.type : 'sprout', reward, x: VW / 2, aim: VW / 2, aliens: [], shots: [], bombs: [], drops: [], sparks: [], rings: [], queue: [],
+  S.space = { t: 0, phase: 'intro', type: t ? t.type : 'sprout', reward, x: VW / 2, aim: VW / 2, aliens: [], shots: [], bombs: [], drops: [], sparks: [], rings: [], queue: [], squads: [], total: 0, calm: 9,
     y: PY_HOME, aimY: PY_HOME, bank: 0, thrust: 0, trail: [], rocks: [], stains: [], rockT: 4, belt: 0, warp: 0, beamOn: 0, beamTick: 0, timers: {}, megaPick: false, resume: false, cool: 0, seek: 0, msg: '', msgT: 0, rapid: 0, spread: 0, shield: 0, burst: 0, cloud: 100, fog: 0, puffs: [], booms: [], debris: [], combo: 0, comboT: 0, hurt: 0, picks: [], held: null };
   PY = PY_HOME;
   if (seen) goPlay();
@@ -5023,30 +5023,57 @@ function addAlien(kind, x, y, extra) {
   const base = {
     grunt: { r: 31, hp: 2 }, diver: { r: 28, hp: 2 }, tank: { r: 52, hp: 14 }, splitter: { r: 37, hp: 6 }, mini: { r: 21, hp: 1 }, sniper: { r: 35, hp: 6 }, boss: { r: 104, hp: 20 + w * 22 }
   }[kind];
-  const hp = kind === 'boss' ? base.hp : Math.round(base.hp * (1 + (w - 1) * 0.26));
-  const a = Object.assign({ kind, x, y, x0: x, r: base.r, hp, max: hp, t: 0, ph: rnd(0, 6), hit: 0, boss: kind === 'boss', red: kind === 'diver', gun: rnd(1.5, 4) }, extra);
+  const hp = kind === 'boss' ? base.hp : w === 1 && kind === 'grunt' ? 1 : Math.round(base.hp * (1 + Math.min(4, w - 1) * 0.18 + Math.max(0, w - 5) * 0.32));
+  const a = Object.assign({ kind, x, y, x0: x, r: base.r, hp, max: hp, t: 0, ph: rnd(0, 6), hit: 0, boss: kind === 'boss', red: kind === 'diver', gun: rnd(1.5, 4) + (1 - spaceEase()) * 2.5 }, extra);
   S.space.aliens.push(a);
   return a;
 }
-function beginWave() {
-  const Q = S.space, w = S.orbit.wave, q = [];
-  Q.warp = 1.7; Q.belt = 0;
-  if (w % 4 === 3) {
-    Q.belt = 17; Q.rockT = 0.6;
-    for (let i = 0; i < 3 + Math.min(8, w); i++) q.push({ at: 4 + i * 1.9, kind: 'diver', x: rnd(90, VW - 90) });
-    say('ASTEROID BELT! Gold rocks hold crystals', 3.5);
-  } else if (w % 4 === 0) { q.push({ at: 1.2, kind: 'boss', x: VW / 2 }); say('The MOTHERSHIP!', 3); for (let i = 0; i < 2 + w / 4; i++) q.push({ at: 6 + i * 4, kind: 'diver', x: rnd(90, VW - 90) }); }
-  else {
-    const rows = 2 + Math.min(3, Math.floor(w / 2)), per = 6 + Math.min(2, Math.floor(w / 3));
-    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) q.push({ at: 0.6 + r * 2.8 + i * 0.14, kind: 'grunt', x: VW * 0.11 + i * (VW * 0.78 / (per - 1)), dir: r % 2 ? -1 : 1, shield: w >= 3 && (i + r) % 4 === 0 ? 2 + Math.floor(w / 3) : 0 });
-    for (let i = 0; i < Math.min(12, w * 2); i++) q.push({ at: 3 + i * 1.2, kind: 'diver', x: rnd(90, VW - 90) });
-    if (w >= 2) for (let i = 0; i < Math.min(4, w - 1); i++) q.push({ at: 2.5 + i * 3.5, kind: 'sniper', x: i % 2 ? VW - 70 : 70, row: i });
-    if (w >= 2) for (let i = 0; i < Math.min(5, w - 1); i++) q.push({ at: 4 + i * 2.6, kind: 'splitter', x: rnd(140, VW - 140) });
-    if (w >= 3) for (let i = 0; i < Math.min(3, w - 2); i++) q.push({ at: 2 + i * 4, kind: 'tank', x: VW * (0.23 + i * 0.27), shield: w >= 5 ? 8 : 0 });
-    say(w === 1 ? `${TYPES[Q.type].name}: ${armOf().n}! Drag to fly` : w === 2 ? 'Wave 2: watch for the red aiming lines' : 'Wave ' + w, w < 3 ? 4 : 2);
+// 0 on the first level, 1 from the eighth: everything the aliens do ramps up with it
+const spaceEase = () => clamp((S.orbit.wave - 1) / 7, 0, 1);
+const spaceSlow = () => 0.6 + 0.4 * spaceEase();
+// one level is a long string of squads with a breather between each
+function levelSquads(w) {
+  const row = (n, at, dir) => Array.from({ length: n }, (_, i) => ({ at: at + i * 0.18, kind: 'grunt', x: n < 2 ? VW / 2 : VW * 0.5 + (i - (n - 1) / 2) * Math.min(140, VW * 0.78 / (n - 1)), dir, shield: w >= 9 && i % 4 === 1 ? 2 + Math.floor(w / 4) : 0 }));
+  const some = (kind, n, at, every, extra) => Array.from({ length: n }, (_, i) => ({ at: at + i * every, kind, x: rnd(110, VW - 110), ...(extra || {}) }));
+  if (w % 4 === 0) {                                   // escorts first, then the big one
+    const escorts = Array.from({ length: w === 4 ? 5 : 7 }, (_, k) => [...row(Math.min(7, 3 + Math.floor(w / 4) + (k % 2)), 0.4, k % 2 ? -1 : 1), ...(k % 2 ? some('diver', 2, 2, 2) : [])]);
+    return [...escorts, [{ at: 1.2, kind: 'boss', x: VW / 2 }, ...some('diver', 2 + Math.floor(w / 4), 9, 6)]];
   }
-  Q.queue = q.sort((a, b) => a.at - b.at); Q.t = 0;
+  const count = w === 1 ? 10 : Math.min(14, 10 + Math.floor(w / 4));
+  return Array.from({ length: count }, (_, k) => {
+    const n = Math.min(8, 3 + Math.floor(w / 3) + (k % 3 === 2 ? 1 : 0) + (k >= count / 2 ? 1 : 0)), list = row(n, 0.4, k % 2 ? -1 : 1);
+    if (k === count - 1 || (w >= 5 && k % 3 === 2)) list.push(...row(n - 1, 2.6, k % 2 ? 1 : -1));
+    if (w >= 2 && k % 2 === 1) list.push(...some('diver', Math.min(3, Math.floor(w / 2)), 2, 1.8));
+    if (w >= 5 && k % 3 === 1) list.push(...some('splitter', w >= 9 ? 2 : 1, 3, 2.5));
+    if (w >= 6 && k % 3 === 2) list.push(...some('sniper', w >= 10 ? 2 : 1, 2.5, 3, { x: k % 2 ? VW - 70 : 70, row: 0 }));
+    if (w >= 9 && k % 4 === 3) list.push(...some('tank', 1, 1.5, 1, { shield: 8 }));
+    return list;
+  });
 }
+function beginWave() {
+  const Q = S.space, O = S.orbit, w = O.wave;
+  Q.warp = 1.7; Q.belt = 0; Q.midDone = false; Q.squadT = 0; Q.calm = 9;
+  O.hp = O.max;                                        // every level starts fresh
+  let squads;
+  if (w % 4 === 3) {                                   // the asteroid belt
+    Q.beltLen = w === 3 ? 70 : 90; Q.belt = Q.beltLen; Q.rockT = 1.6;
+    squads = [Array.from({ length: Math.min(14, 4 + w) }, (_, i) => ({ at: 9 + i * 5.5, kind: 'diver', x: rnd(90, VW - 90) }))];
+    say('ASTEROID BELT! Gold rocks hold crystals', 3.5);
+  } else {
+    squads = Q.sandbox && Q.fight === 'boss' ? [[{ at: 1.2, kind: 'boss', x: VW / 2 }]] : levelSquads(w);
+    say(w === 1 ? `${TYPES[Q.type].name}: ${armOf().n}! Drag to fly` : w === 4 ? 'Level 4: a MOTHERSHIP is coming' : w === 6 ? 'Level 6: watch for the red aiming lines' : w % 4 === 0 ? 'The MOTHERSHIP is coming' : 'Level ' + w, w < 3 ? 4 : 2.5);
+  }
+  Q.total = squads.length;
+  Q.t = 0; Q.queue = squads.shift().sort((a, b) => a.at - b.at); Q.squads = squads;
+}
+function nextSquad() {
+  const Q = S.space, O = S.orbit;
+  Q.queue = Q.squads.shift().map(n => ({ ...n, at: Q.t + n.at })).sort((a, b) => a.at - b.at); Q.squadT = 0;
+  if (O.hp < O.max * 0.5) Q.drops.push({ x: rnd(120, VW - 120), y: -20, kind: 'water', ph: 0 });
+  if (Q.queue.some(n => n.kind === 'boss')) say('The MOTHERSHIP!', 3);
+  else if (!Q.squads.length) say('Last squad of the level!', 2);
+}
+const levelDone = () => { const Q = S.space; if (!Q.total) return 0; return Q.beltLen && Q.belt > -8 && S.orbit.wave % 4 === 3 ? clamp(1 - Q.belt / Q.beltLen, 0, 1) : clamp((Q.total - Q.squads.length - (Q.queue.length || Q.aliens.length ? 0.6 : 0)) / Q.total, 0, 1); };
 function puff(x, y, col, n, v = 240) { for (let i = 0; i < n; i++) S.space.sparks.push({ x, y, vx: rnd(-v, v), vy: rnd(-v, v), life: rnd(0.3, 0.8), col: i % 3 ? col : '#fff6c0' }); }
 function bomb(x, y, vx, vy) {
   if (S.space.fog > 0) {                               // lost in the pollen: they fire any old way
@@ -5134,7 +5161,7 @@ function hurt(n) {
   const Q = S.space, O = S.orbit;
   if (Q.safe) { puff(Q.x, PY, '#7fd8ff', 10); return; }
   if (Q.shield > 0) { Q.shield = 0; puff(Q.x, PY, '#7fd8ff', 16); return; }
-  O.hp -= n; Q.hurt = 0.4; Q.combo = 0;
+  O.hp -= n * (0.4 + 0.6 * spaceEase()); Q.hurt = 0.4; Q.combo = 0; Q.calm = 0;
   boom(Q.x, PY, 16, '255,110,90', 3);
   if (O.hp <= 0) { O.hp = 0; Q.phase = 'down'; Q.bombs = []; Q.shots = []; boom(Q.x, PY, 60, '255,190,80', 24); saveBest(); }
 }
@@ -5150,7 +5177,7 @@ function pollenBurst() {
 function offerPerks(crystal) {
   const Q = S.space, O = S.orbit, shuffled = L => L.sort(() => rand01() - 0.5).slice(0, 3);
   const big = Object.keys(MEGAS).filter(k => mega(k) < MEGAS[k].max);
-  Q.megaPick = big.length > 0 && (crystal || O.wave % 2 === 1);
+  Q.megaPick = big.length > 0 && (crystal === true || (!crystal && O.wave % 2 === 1));
   Q.picks = Q.megaPick ? shuffled(big) : shuffled(Object.keys(PERKS).filter(k => perk(k) < PERKS[k].max));
   Q.resume = !!crystal;
   if (!Q.picks.length) { if (!crystal) { O.wave++; beginWave(); } return; }
@@ -5212,9 +5239,22 @@ function updateSpace(dt) {
     launch(Q.x + (rand01() < 0.5 ? -40 : 40), PY, 0, -420, { dmg: 2, left: 1, seek: 4, w: { ammo: 'puffball', juice: '255,90,200', size: 24 } });
   }
   runMegas(dt);
+  // healing while you stay out of trouble
+  Q.calm += dt;
+  if (Q.calm > 4) O.hp = Math.min(O.max, O.hp + (2.8 - 2.1 * spaceEase()) * dt);
+  // in the belt, help arrives when you are struggling
+  if (Q.belt > 0 && O.hp < O.max * 0.55) { Q.aid = (Q.aid || 0) + dt; if (Q.aid > 6) { Q.aid = 0; Q.drops.push({ x: Q.x, y: -20, kind: 'water', ph: 0 }); } }
   // wave
+  if (Q.squads.length) {
+    Q.squadT += dt;
+    const clear = !Q.queue.length && !Q.aliens.length;
+    if ((clear && Q.squadT > 9) || Q.squadT > 20) {
+      if (!Q.sandbox && !Q.midDone && Q.total >= 6 && Q.squads.length <= Q.total / 2) { Q.midDone = true; offerPerks('mid'); if (Q.phase === 'pick') return; }
+      nextSquad();
+    }
+  }
   while (Q.queue.length && Q.queue[0].at <= Q.t) { const n = Q.queue.shift(); addAlien(n.kind, n.x, n.kind === 'boss' ? -100 : -40, { dir: n.dir || 1, shield: n.shield || 0, row: n.row || 0 }); }
-  const pace = 1 + Math.min(1.5, (O.wave - 1) * 0.1), fall = VH / 600;   // a taller sky means faster falling
+  const pace = 1 + Math.min(1.2, Math.max(0, O.wave - 6) * 0.1), ease = spaceEase(), slow = spaceSlow(), fall = VH / 600 * slow;   // a taller sky means faster falling
   const pall = Q.fog > 0 ? dt * 0.55 : dt;              // aliens dawdle while they can't see
   for (const a of Q.aliens) {
     if (a.dead) continue;
@@ -5225,23 +5265,23 @@ function updateSpace(dt) {
     if (a.kind === 'grunt') {
       a.y += (a.y < 60 ? 140 : 33 * pace * fall) * ad; a.x = clamp(a.x0 + Math.sin(a.t * 1.5) * 85 * a.dir, 34, VW - 34);
       if (a.gun <= 0 && a.y > 20 && a.y < VH * 0.6) {
-        a.gun = rnd(2.8, 6) / pace / (1 + Math.max(0, O.wave - 4) * 0.12);
-        const aim = rand01() < clamp(O.wave * 0.15, 0.15, 0.85);          // later waves shoot at you
-        bomb(a.x, a.y + 26, aim ? clamp((Q.x - a.x) * 245 / (PY - a.y), -170, 170) * pace : 0, 245 * pace);
+        a.gun = rnd(2.8, 6) * (2.4 - 1.4 * ease) / pace / (1 + Math.max(0, O.wave - 6) * 0.12);
+        const aim = rand01() < clamp((O.wave - 2) * 0.12, 0, 0.8);          // later waves shoot at you
+        bomb(a.x, a.y + 26, aim ? clamp((Q.x - a.x) * 245 / (PY - a.y), -170, 170) * pace * slow : 0, 245 * pace * slow);
       }
     } else if (a.kind === 'diver') {
-      if (a.t < 1.3) { a.y = lerp(a.y, 110, 1 - Math.pow(0.02, ad)); if (!(Q.fog > 0)) { a.x = lerp(a.x, Q.x, ad * 0.8); a.tx = Q.x; } else if (a.tx === undefined) a.tx = rnd(40, VW - 40); }
-      else { const dx = a.tx - a.x, d = Math.hypot(dx, PY - a.y) || 1; if (a.y < PY - 90) { a.vx = dx / d * 430 * pace; a.vy = (PY - a.y) / d * 430 * pace; } a.x += a.vx * ad; a.y += a.vy * ad; }
+      if (a.t < 2.1 - 0.8 * ease) { a.y = lerp(a.y, 110, 1 - Math.pow(0.02, ad)); if (!(Q.fog > 0)) { a.x = lerp(a.x, Q.x, ad * 0.8); a.tx = Q.x; } else if (a.tx === undefined) a.tx = rnd(40, VW - 40); }
+      else { const dx = a.tx - a.x, d = Math.hypot(dx, PY - a.y) || 1; if (a.y < PY - 90) { a.vx = dx / d * 430 * pace * slow; a.vy = (PY - a.y) / d * 430 * pace * slow; } a.x += a.vx * ad; a.y += a.vy * ad; }
     } else if (a.kind === 'sniper') {                 // hangs back, paints a line on you, then fires
       const home = TALL ? 250 + a.row * 62 : 170 + a.row * 44;
       a.y += clamp(home - a.y, -150 * ad, 150 * ad);
       if (!(a.charge > 0) && !(a.firing > 0)) { a.x = clamp(VW / 2 + Math.sin(a.t * 0.55 + a.ph) * (VW / 2 - 60), 50, VW - 50); if (a.gun <= 0 && a.y > home - 8) { a.charge = 0.01; a.lockX = Q.fog > 0 ? rnd(40, VW - 40) : Q.x; } }
       else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) { a.lockX = undefined; a.gun = rnd(2.2, 4) / pace; } }
-      else { a.charge += ad / Math.max(0.75, 1.35 - O.wave * 0.05); if (a.charge >= 1) { a.charge = 0; a.firing = 0.42; a.stung = false; } }
+      else { a.charge += ad / Math.max(0.8, 2 - ease - Math.max(0, O.wave - 8) * 0.05); if (a.charge >= 1) { a.charge = 0; a.firing = 0.42; a.stung = false; } }
       if (a.firing > 0 && !a.stung) { const [x0, y0, x1, y1] = beamPath(a); if (Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(14); } }
     } else if (a.kind === 'tank') {
       a.y += (a.y < 150 ? 80 : 7) * ad; a.x = a.x0 + Math.sin(a.t * 0.8) * 110;
-      if (a.gun <= 0 && a.y > 80) { a.gun = 2.4 / pace; for (const v of (O.wave >= 5 ? [-170, -85, 0, 85, 170] : [-120, 0, 120])) bomb(a.x, a.y + 44, v, 245 * pace); }
+      if (a.gun <= 0 && a.y > 80) { a.gun = 2.4 / pace; for (const v of (O.wave >= 5 ? [-170, -85, 0, 85, 170] : [-120, 0, 120])) bomb(a.x, a.y + 44, v * slow, 245 * pace * slow); }
     } else if (a.kind === 'splitter') {
       a.y += 52 * pace * fall * ad; a.x = a.x0 + Math.sin(a.t * 2.2) * 60;
     } else if (a.kind === 'mini') {
@@ -5252,9 +5292,9 @@ function updateSpace(dt) {
       else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) a.beams = null; }
       if (a.firing > 0 && !a.stung) for (const lockX of a.beams) { const [x0, y0, x1, y1] = beamPath({ x: a.x, y: a.y, r: a.r, boss: true, lockX }); if (!a.stung && Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(O.wave <= 4 ? 11 : 16); } }
       if (a.gun <= 0 && a.y >= 150 && !(a.charge > 0) && !(a.firing > 0)) {
-        a.gun = (a.hp < a.max / 2 ? 1.05 : 1.65) * (O.wave <= 4 ? 1.75 : 1); a.move = ((a.move || 0) + 1) % 4;
-        if (a.move === 0) for (const v of [-150, -75, 0, 75, 150]) { const dx = Q.x - a.x, dy = PY - a.y, d = Math.hypot(dx, dy); bomb(a.x, a.y + 70, dx / d * 285 + v, dy / d * 285); }
-        else if (a.move === 1) for (let i = 0; i < 15; i++) bomb(a.x, a.y + 70, (i - 7) * 55, 185 + Math.abs(i - 7) * 4);
+        a.gun = (a.hp < a.max / 2 ? 1.05 : 1.65) * (O.wave <= 4 ? 2 : O.wave <= 8 ? 1.4 : 1); a.move = ((a.move || 0) + 1) % 4;
+        if (a.move === 0) for (const v of [-150, -75, 0, 75, 150]) { const dx = Q.x - a.x, dy = PY - a.y, d = Math.hypot(dx, dy); bomb(a.x, a.y + 70, (dx / d * 285 + v) * slow, dy / d * 285 * slow); }
+        else if (a.move === 1) for (let i = 0; i < 15; i++) bomb(a.x, a.y + 70, (i - 7) * 55 * slow, (185 + Math.abs(i - 7) * 4) * slow);
         else if (a.move === 2) for (const d of [-1, 1]) addAlien('mini', a.x + d * 80, a.y + 40, { vx: d * 140 });
         else { a.charge = 0.01; a.beams = Q.fog > 0 ? [rnd(40, VW - 40)] : [Q.x, clamp(Q.x + (Q.x > VW / 2 ? -190 : 190), 40, VW - 40)]; }
       }
@@ -5291,7 +5331,7 @@ function updateSpace(dt) {
   }
   Q.drops = Q.drops.filter(d => !d.got && d.y < VH + 30);
   if (Q.phase === 'play' && O.crystals >= 3 && !Q.sandbox) { O.crystals -= 3; offerPerks(true); if (Q.phase === 'pick') return; }
-  if (Q.phase === 'play' && !Q.queue.length && !Q.aliens.length && !Q.drops.length && Q.belt <= 0 && !(Q.belt > -8 && Q.rocks.length) && Q.t > 2) {
+  if (Q.phase === 'play' && !Q.squads.length && !Q.queue.length && !Q.aliens.length && !Q.drops.length && Q.belt <= 0 && !(Q.belt > -8 && Q.rocks.length) && Q.t > 2) {
     if (!Q.sandbox) offerPerks();
     else if (Q.fight !== 'calm') { if (Q.fight === 'mix') O.wave++; beginWave(); }
   }
@@ -5302,7 +5342,7 @@ function guardLeaves() {
 }
 function retrySpace() {
   const O = S.orbit, Q = S.space;
-  O.hp = O.max; O.wave = Math.max(1, O.wave - 1);
+  O.hp = O.max;
   PY = PY_HOME;
   Object.assign(Q, { phase: 'play', x: VW / 2, aim: VW / 2, y: PY_HOME, aimY: PY_HOME, rocks: [], stains: [], trail: [], beamOn: 0, timers: {}, fog: 0, cloud: 100, aliens: [], shots: [], bombs: [], drops: [], booms: [], debris: [], rapid: 0, spread: 0, shield: 1, combo: 0 });
   beginWave();
@@ -5351,6 +5391,7 @@ function spaceSandbox() {
   startSpace(false);
   const Q = S.space;
   Object.assign(Q, { sandbox: true, safe: true, fight: 'mix' });
+  S.orbit.wave = 9;
   goPlay();
   say(`${TYPES[Q.type].name}: ${armOf().n}! Try the Toolbox`, 4);
 }
@@ -5362,8 +5403,8 @@ function exitSpace() {
 function pickFight(kind) {
   const Q = S.space, O = S.orbit;
   Object.assign(Q, { fight: kind, phase: 'play', aliens: [], bombs: [], rocks: [], drops: [], queue: [], belt: 0, fog: 0 });
-  O.wave = { mix: 1, aliens: 2, big: 6, belt: 3, boss: 4, calm: 1 }[kind];
-  if (kind === 'calm') say('Calm sky. Just fly', 2); else beginWave();
+  O.wave = { mix: 9, aliens: 2, big: 10, belt: 7, boss: 8, calm: 1 }[kind];
+  if (kind === 'calm') { Q.squads = []; say('Calm sky. Just fly', 2); } else beginWave();
 }
 function spaceTools() {
   const Q = S.space, O = S.orbit;
@@ -5961,7 +6002,7 @@ function addRock(x, y, r, vx, vy, gold) {
 }
 function skyRock(fast) {
   const pick = rand01(), r = pick < 0.34 ? 56 : pick < 0.72 ? 34 : 19, x = rnd(30, VW - 30);
-  addRock(x, -60, r, rnd(-55, 55) + (VW / 2 - x) * 0.08, fast ? rnd(130, 260) : rnd(75, 160), rand01() < (fast ? 0.2 : 0.14));
+  addRock(x, -60, r, rnd(-55, 55) + (VW / 2 - x) * 0.08, (fast ? rnd(130, 260) : rnd(75, 160)) * spaceSlow(), rand01() < (fast ? 0.2 : 0.14));
 }
 function crumble(r) {                                   // dust, grit and tumbling stone
   const Q = S.space;
@@ -5982,7 +6023,7 @@ function chip(r, dmg) {
 function moveRocks(dt) {
   const Q = S.space;
   Q.belt -= dt; Q.rockT -= dt;
-  if (Q.rockT <= 0 && (Q.belt > 0 || Q.queue.length || Q.aliens.length)) { Q.rockT = Q.belt > 0 ? rnd(0.65, 1.05) : rnd(2.8, 4.8); skyRock(Q.belt > 0); }
+  if (Q.rockT <= 0 && (Q.belt > 0 || (S.orbit.wave > 1 && (Q.queue.length || Q.aliens.length)))) { Q.rockT = (Q.belt > 0 ? rnd(0.65, 1.05) : rnd(3.2, 5.5)) * (1.9 - 0.9 * spaceEase()) * (S.orbit.wave <= 3 ? 1.35 : 1); skyRock(Q.belt > 0); }
   const leaves = guardLeaves(), n = Q.rocks.length;
   for (let i = 0; i < n; i++) {
     const r = Q.rocks[i];
@@ -6152,15 +6193,20 @@ function drawBattle() {
   if (Q.hurt > 0) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, VW * 0.65); g.addColorStop(0, 'rgba(255,40,40,0)'); g.addColorStop(1, `rgba(255,40,40,${Q.hurt})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
   // scores
   ctx.textAlign = 'left';
-  rr(12, 12, 270, 108, 14); ctx.fillStyle = 'rgba(12,18,34,.75)'; ctx.fill();
+  rr(12, 12, 270, 130, 14); ctx.fillStyle = 'rgba(12,18,34,.75)'; ctx.fill();
   ctx.fillStyle = '#ffe9a8'; ctx.font = '800 32px system-ui, sans-serif'; ctx.fillText(fmt(O.h) + ' km', 26, 48);
-  ctx.fillStyle = '#c9d2f0'; ctx.font = '600 16px system-ui, sans-serif'; ctx.fillText('Wave ' + O.wave + '  ·  best ' + fmt(Math.max(spaceBest, O.h)), 26, 74);
+  ctx.fillStyle = '#c9d2f0'; ctx.font = '600 16px system-ui, sans-serif'; ctx.fillText('Level ' + O.wave + '  ·  best ' + fmt(Math.max(spaceBest, O.h)), 26, 74);
   rr(26, 86, 242, 22, 11); ctx.fillStyle = '#2b3350'; ctx.fill();
   if (O.hp > 0) { rr(26, 86, Math.max(22, 242 * O.hp / O.max), 22, 11); ctx.fillStyle = O.hp > O.max * 0.35 ? '#8fe86a' : '#ff5d4a'; ctx.fill(); }
   for (let i = 0; i < 3; i++) { ctx.globalAlpha = i < (O.crystals || 0) ? 1 : 0.22; crystalShape(214 + i * 24, 68, 9); }
   ctx.globalAlpha = 1;
+  // how far through the level you are
+  rr(26, 118, 196, 10, 5); ctx.fillStyle = '#2b3350'; ctx.fill();
+  const done = levelDone();
+  if (done > 0.02) { rr(26, 118, Math.max(10, 196 * done), 10, 5); ctx.fillStyle = '#ffd36b'; ctx.fill(); }
+  ctx.fillStyle = '#ffe9a8'; ctx.font = '800 13px system-ui, sans-serif'; ctx.fillText(Math.round(done * 100) + '%', 232, 128);
   const mult = Math.min(5, 1 + Math.floor(Q.combo / 5));
-  if (Q.comboT > 0 && Q.combo > 2) { ctx.fillStyle = '#ffd36b'; ctx.font = '900 24px system-ui, sans-serif'; ctx.fillText(`${Q.combo} in a row${mult > 1 ? '  x' + mult : ''}`, 26, 150); }
+  if (Q.comboT > 0 && Q.combo > 2) { ctx.fillStyle = '#ffd36b'; ctx.font = '900 24px system-ui, sans-serif'; ctx.fillText(`${Q.combo} in a row${mult > 1 ? '  x' + mult : ''}`, 26, 172); }
   [['sun', Q.rapid], ['spread', Q.spread]].filter(q => q[1] > 0).forEach(([k, left], i) => { dropIcon(k, 320 + i * 62, 40, 16); ctx.fillStyle = '#fff'; ctx.font = '700 15px system-ui, sans-serif'; ctx.fillText(Math.ceil(left) + 's', 310 + i * 62, 76); });
   const boss = Q.aliens.find(a => a.boss);
   if (boss) { const x = boss.x - 90, y = boss.y + 46; rr(x, y, 180, 12, 6); ctx.fillStyle = '#3a2030'; ctx.fill(); rr(x, y, Math.max(12, 180 * boss.hp / boss.max), 12, 6); ctx.fillStyle = '#ff6a5a'; ctx.fill(); }
@@ -6183,7 +6229,7 @@ function drawBattle() {
   } else if (Q.phase === 'pick') {
     ctx.fillStyle = 'rgba(4,6,16,.68)'; ctx.fillRect(0, 0, VW, VH);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffe9a8'; ctx.font = '900 40px system-ui, sans-serif'; ctx.fillText(Q.resume ? 'Crystal power!' : 'Wave ' + O.wave + ' cleared!', VW / 2, TALL ? 158 : 96);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = '900 40px system-ui, sans-serif'; ctx.fillText(Q.resume ? (Q.megaPick ? 'Crystal power!' : 'Halfway there!') : 'Level ' + O.wave + ' cleared!', VW / 2, TALL ? 158 : 96);
     ctx.fillStyle = '#fff'; ctx.font = '600 22px system-ui, sans-serif'; ctx.fillText(Q.megaPick ? 'Pick a MEGA upgrade' : 'Pick an upgrade', VW / 2, TALL ? 194 : 140);
     Q.picks.forEach((k, i) => {
       const c = cardAt(i), P = Q.megaPick ? MEGAS[k] : PERKS[k], have = Q.megaPick ? mega(k) : perk(k);
