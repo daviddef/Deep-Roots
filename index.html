@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Deep Roots">
 <title>Deep Roots</title>
 <meta name="description" content="Grow a garden above the soil and dig for treasure below it.">
 <meta name="theme-color" content="#1d2a1b">
@@ -21,7 +25,7 @@
     background: radial-gradient(ellipse at 50% 30%, #2d3d2a 0%, #12180f 70%);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f3efe2; padding: 12px;
   }
-  #wrap { width: min(960px, 100%); position: relative; }
+  #wrap { width: 100%; position: relative; }
   canvas {
     width: 100%; height: auto; display: block; border-radius: 16px; touch-action: none; cursor: crosshair;
     box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
@@ -70,8 +74,24 @@
   .minerals { text-align: left; font-size: 13px; line-height: 1.35; margin: 0 0 14px; }
   .minerals div { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
   .minerals i { flex: none; width: 30px; height: 30px; border: 2px solid; border-radius: 50%; font-style: normal; font-weight: 800; font-size: 12px; line-height: 26px; text-align: center; }
-  body.tall { padding: 6px; justify-content: flex-start; }
-  body.tall #wrap { width: 100%; }
+  /* the game is pinned to the screen: nothing scrolls, bounces or page-zooms */
+  html { height: 100%; overflow: hidden; }
+  body {
+    position: fixed; inset: 0; min-height: 0; overflow: hidden; overscroll-behavior: none; touch-action: manipulation;
+    padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left));
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #wrap { flex: none; }
+  #hint { height: 20px; overflow: hidden; margin: 4px 0 0; line-height: 20px; }
+  .overlay { overscroll-behavior: contain; }
+  body.short #team .tile { height: 54px; }
+  body.short #team .tile canvas { display: none; }
+  body.short #team .tile span { display: inline; }
+  body.short #tools .tile { height: 100%; min-height: 0; flex-direction: row; gap: 4px; }
+  body.short #tools .tile svg { width: 17px; height: 17px; margin: 0; }
+  body.short #hint { display: none; }
+  body.short #team .tile { height: 64px; padding: 2px; }
+  body.tall { justify-content: flex-start; }
   body.tall canvas#c { border-radius: 12px; }
   body.tall #bar { grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
   body.tall #team .tile { height: 74px; padding: 2px 1px 3px; justify-content: center; }
@@ -82,6 +102,19 @@
   body.tall #tools .tile svg { width: 17px; height: 17px; margin: 0; flex: none; }
   body.tall #tools .tile b { top: 0; right: 4px; font-size: 9px; }
   body.tall #hint { font-size: 11px; line-height: 14px; height: 28px; overflow: hidden; margin: 4px 0 0; }
+  /* a tablet has room for buttons you can really hit */
+  body.big #team .tile { height: 122px; padding: 3px 2px; }
+  body.big #team .tile canvas { width: 58px; height: 43px; flex: none; }
+  body.big #team .tile b { flex: none; }
+  body.big #team .tile b { font-size: 14px; line-height: 17px; }
+  body.big #team .tile u, body.big #team .tile span { font-size: 14px; line-height: 17px; height: 17px; }
+  body.big #team .tile em { font-size: 13px; line-height: 17px; height: 17px; border-radius: 9px; }
+  body.big #tools .tile { height: 100%; min-height: 58px; font-size: 16px; }
+  body.big.tall #tools .tile { height: 58px; }
+  body.big #tools .tile svg { width: 24px; height: 24px; }
+  body.big.tall #team .tile span { display: inline; }
+  body.big #tools .tile b { font-size: 13px; top: 3px; right: 8px; }
+  body.big #hint { font-size: 14px; }
   .wheel { position: relative; height: 150px; overflow: hidden; margin: 0 -8px; }
   .track { position: absolute; inset: 0; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
   .slot { position: absolute; left: calc(50% - 46px); top: 8px; width: 92px; height: 116px; border-radius: 16px; background: #34452f; border: 1px solid #4f6443; display: flex; align-items: center; justify-content: center; }
@@ -558,7 +591,10 @@ function deploy(type) {
   const busy = new Set(S.defs.filter(d => d.type === type && !d.leaving).map(d => d.tgt));
   let list = threats(type).filter(alive);
   if (!list.length) { announce(`No ${G.prey} about right now`); return; }
-  if (S.defs.filter(d => !d.leaving).length >= 8) { announce('All your helpers are busy'); return; }
+  // one helper for every pest, however many; beyond that, a team of 8 at most
+  const active = S.defs.filter(d => !d.leaving), mine = active.filter(d => d.type === type).length;
+  if (mine >= list.length && active.length >= 8) { announce(`${list.length} ${G.name.toLowerCase()}${list.length > 1 ? 's are' : ' is'} already on it`); return; }
+  if (active.length >= 40) { announce('That is a whole army already!'); return; }
   if (S.nut < cost) { announce(`${G.name} needs ${cost} nutrients`); return; }
   // the most urgent first: termites, then whatever is closest to a plant and not already taken
   const plants = livePlants();
@@ -3621,7 +3657,7 @@ function drawHUDTall() {
   const out = S.defs.filter(d => !d.leaving).length;
   text(`Depth ${Math.max(0, Math.floor((S.tip.y - SURF) / 2))} cm · ${layerAt(S.tip.y).name}`, col(0), 120, 15, '#e9e3cf');
   text(`Fruit ${S.fruit} · Zapped ${S.kills}`, col(2) - 18, 120, 15, '#e9e3cf');
-  text(`Helpers ${out}/8${stars() ? ' \u2605' + stars() : ''}`, col(3) + 8, 120, 15, out ? '#9dfb6a' : '#e9e3cf', 700);
+  text(`Helpers ${out}${stars() ? ' \u2605' + stars() : ''}`, col(3) + 8, 120, 15, out ? '#9dfb6a' : '#e9e3cf', 700);
   if (S.boss) {
     text('BOSS', col(0), 148, 15, '#ffe9b8', 800);
     hudBar(col(0) + 60, 137, W - 90, 11, (S.boss.hp || 1) / ({ 'Cutworm King': 180, 'Mole King': 160, 'Hawk': 200 }[S.boss.name] || 180), '#ff7a6a', '#ffb07a');
@@ -3659,7 +3695,7 @@ function drawHUD() {
   ctx.fillText(`PEST KILLS ${S.kills}`, 26, 202);
   const out = S.defs.filter(d => !d.leaving).length;
   if (out) ctx.fillStyle = '#9dfb6a';
-  ctx.fillText(`HELPERS OUT ${out} of 8${stars() ? '  \u2605' + stars() : ''}`, 26, 222);
+  ctx.fillText(`HELPERS OUT ${out}${stars() ? '  \u2605' + stars() : ''}`, 26, 222);
   drawBoosts(254);
 
   // right panel
@@ -4402,11 +4438,14 @@ function zoomFor() {
   let h = 0;
   for (const p of S.plants) if (!p.dead && Math.abs(p.x - fx) < 500) h = Math.max(h, p.stemH);
   const near = clamp(1 - (S.cam.y + VH / 2 - SURF) / 260, 0, 1);
-  return lerp(1, clamp(270 / (h + 70), 1, TALL ? 1.25 : 1.7), near);
+  const auto = lerp(1, clamp(270 / (h + 70), 1, TALL ? 1.25 : 1.7), near);
+  return clamp(auto * (S.userZoom || 1), 1, ZOOM_MAX);
 }
+const ZOOM_MAX = 2.6;
 // the point that stays put while zooming, so nothing outside the unzoomed view is ever needed
 function lens() {
-  return { z: S.zoom || 1, px: clamp(focusPoint().x - S.cam.x, 0, VW), py: clamp(SURF - S.cam.y - 80, 0, VH) };
+  const f = focusPoint(), deep = clamp(((f.y === undefined ? SURF : f.y) - SURF) / 200, 0, 1);
+  return { z: S.zoom || 1, px: clamp(f.x - S.cam.x, 0, VW), py: clamp(lerp(SURF - S.cam.y - 80, (f.y || SURF) - S.cam.y, deep), 0, VH) };
 }
 function toScreen(x, y) { const v = lens(); return { x: v.px + (x - S.cam.x - v.px) * v.z, y: v.py + (y - S.cam.y - v.py) * v.z }; }
 function updateCamera(dt) {
@@ -4939,27 +4978,80 @@ addEventListener('pointerdown', () => window.focus(), true);     // so a tap on 
 addEventListener('keyup', e => { if (e.key.startsWith('Arrow')) keys[e.key] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; drag = false; pouring = false; });
 
-// ---------- fit the screen: an upright phone gets a tall view and a compact dock ----------
+// ---------- fit the screen: any phone, tablet or window, either way up, with no scrolling ----------
+// measured from a box pinned to the real visible screen (Safari's innerHeight can lag behind its toolbars)
+const probe = document.createElement('div');
+probe.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;visibility:hidden;pointer-events:none;box-sizing:border-box;' +
+  'padding:calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left))';
+document.body.appendChild(probe);
 function fitScreen() {
-  const tall = innerWidth < 900 && innerHeight > innerWidth * 1.15;
+  const st = getComputedStyle(probe), px = k => parseFloat(st[k]) || 0;
+  const vw = probe.offsetWidth - px('paddingLeft') - px('paddingRight'), vh = probe.offsetHeight - px('paddingTop') - px('paddingBottom');
+  if (vw < 50 || vh < 50) return;
+  const tall = vh > vw * 1.15, short = !tall && vh < 500;
   document.body.classList.toggle('tall', tall);
-  let w = 960, h = 600;
+  document.body.classList.toggle('short', short);
+  document.body.classList.toggle('big', vw >= 700 && vh >= 650);
+  const wrap = document.getElementById('wrap'), bar = document.getElementById('bar'), end = document.getElementById('endbar');
+  const hint = document.getElementById('hint');
+  const under = (bar.hidden ? (end.hidden ? 0 : end.offsetHeight + 10) : bar.offsetHeight + 10) + (hint.offsetHeight ? hint.offsetHeight + 4 : 0) + 2;
+  const room = Math.max(160, vh - under);
+  let w, h;
   if (tall) {
-    const bar = document.getElementById('bar'), end = document.getElementById('endbar'), wide = document.getElementById('wrap').clientWidth;
-    const under = (bar.hidden ? (end.hidden ? 0 : end.offsetHeight + 8) : bar.offsetHeight + 6) + 32 + 14;
-    w = clamp(Math.round(wide * 1.55), 600, 860);
-    h = clamp(Math.round(w * (innerHeight - under) / wide), 640, 1300);
-  }
+    w = clamp(Math.round(vw * 1.55), 600, 860);
+    h = clamp(Math.round(w * room / vw), 640, 1300);
+  } else if (vw / room >= 1.6) { h = 600; w = clamp(Math.round(600 * vw / room), 960, 1400); }
+  else { w = 960; h = clamp(Math.round(960 * room / vw), 600, 900); }
+  const cssW = Math.floor(Math.min(vw, room * w / h)) + 'px';
+  if (wrap.style.width !== cssW) wrap.style.width = cssW;
   if (w === VW && h === VH && tall === TALL) return;
   VW = viewW = w; VH = h; TALL = tall; cv.width = w; cv.height = h;
   STRIP_W = tall ? 1500 : 2400; STRIP_S = VW / STRIP_W; STRIP_H = Math.round(STRIP_WH * STRIP_S);
-  GROUND = tall ? Math.round(VH * 0.66) : 470;
+  GROUND = tall ? Math.round(VH * 0.66) : VH - 130;
   HOME.x = VW - 170; AGAIN.x = VW / 2 - 190; GIVEUP.x = VW / 2 + 10;
   PY = VH - 100; BURST.x = VW - 74; BURST.y = VH - 74; CLOUD.y = VH - 74; BACK.x = VW - 200; BACK.y = VH - 160;
 }
 fitScreen();
 addEventListener('resize', fitScreen);
+addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+addEventListener('pageshow', fitScreen);
+if (window.visualViewport) visualViewport.addEventListener('resize', fitScreen);
+setInterval(fitScreen, 400);                    // catches Safari's toolbars sliding in and out
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitScreen()); ro.observe(document.getElementById('bar')); ro.observe(document.getElementById('endbar')); }
+
+// ---------- pinch (or wheel) to zoom the garden ----------
+const fingers = new Map();
+let pinch = null;
+const canZoom = () => S && !S.space && !S.death && !S.over && !S.paused && !S.map;
+function zoomTo(z) {
+  S.userZoom = clamp(z, 1, ZOOM_MAX) / zoomFor();
+  S.zoom = zoomFor();
+}
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); };
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  if (e.isPrimary) { fingers.clear(); pinch = null; }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2 && canZoom()) { pinch = { d: spread(), z: S.zoom || 1 }; endDrag(); }
+  if (pinch) e.stopImmediatePropagation();
+}, true);
+cv.addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!pinch) return;
+  e.stopImmediatePropagation();                 // two fingers zoom; they don't dig
+  if (fingers.size >= 2 && canZoom()) zoomTo(pinch.z * spread() / pinch.d);
+}, true);
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
+  fingers.delete(e.pointerId);
+  if (!fingers.size) pinch = null;
+}, true);
+cv.addEventListener('wheel', e => {
+  if (!canZoom()) return;
+  e.preventDefault();
+  zoomTo((S.zoom || 1) * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 
 // ---------- boot: a quiet sandbox plays behind the menu ----------
 S = fresh({ mode: 'sandbox', type: 'sprout' });
