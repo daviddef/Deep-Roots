@@ -461,15 +461,7 @@ function plantGeom(p) {
     cx: p.x + sway * 0.4 + p.wilt * 6, cy: SURF - p.stemH * 0.55 + droop * 0.5
   };
 }
-function leafGeom(p, i, P) {
-  const n = Math.max(1, p.leaves);
-  const t = 0.2 + 0.72 * (n === 1 ? 0 : i / (n - 1));
-  const q = bez(t, P, p.x);
-  const side = i % 2 === 0 ? -1 : 1;
-  const base = side < 0 ? Math.PI + 0.55 : -0.55;
-  const ang = base + (side < 0 ? -p.wilt : p.wilt) + Math.sin(S.t * 1.4 + i) * 0.07;
-  return { x: q.x, y: q.y, ang, Lf: 36 - 14 * t, t };
-}
+function leafGeom(p, i, P) { return leafSpot(p, i, P); }
 
 // ---------- state ----------
 let S = null, running = false, lastT = 0, pouring = false, drag = false, target = null, finger = null, mouse = null, chosenType = 'sprout';
@@ -1662,7 +1654,7 @@ function buildHusk(H, type) {
     roots.push({ pts: [pts[2], [pts[2][0] - side * 18, pts[2][1] + 16], [pts[2][0] - side * 22, pts[2][1] + 36]], w: 1.6 });
   }
   const bark = T.tree ? (T.trunk || [132, 96, 62]) : form === 'cactus' ? [62, 150, 88] : form === 'bamboo' ? [150, 190, 70] : [95, 169, 68];
-  return { H, T, form, stems, limbs, leaves, roots, bark, rim: T.tree ? '#4a3220' : '#2d5a1f' };
+  return { H, T, type, form, stems, limbs, leaves, roots, bark, rim: T.tree ? '#4a3220' : '#2d5a1f' };
 }
 // m runs from 0 (alive) to 1 (dead). The change starts at the top, where the lightning hit.
 // ink: draw it as a flat shape (the black silhouette inside the lightning flash)
@@ -1723,7 +1715,8 @@ function drawHusk(K, t, m, ink) {
     const w = size * lerp(f.wide, 0.3, f.drop ? q : 0) * (f.drop ? 1 : lerp(1, 0.29 / f.wide, ease(q))), s = size;
     const lace = f.drop ? 0 : ease((q - 0.55) / 0.45);
     ctx.save(); ctx.translate(x, y); ctx.rotate(turn); ctx.globalAlpha = fade;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(s * 0.22, -w * 1.25, s * 0.72, -w, s, 0); ctx.bezierCurveTo(s * 0.74, w * 1.05, s * 0.22, w * 1.25, 0, 0);
+    const shape = HUSK_LEAF[K.type] || 'ovate', broad = shape === 'maple' || shape === 'pumpkin' ? 1.6 : 1;
+    ctx.beginPath(); outline(shape).forEach(([a, b], i) => i ? ctx.lineTo(a * s, b * w * 1.95 * broad) : ctx.moveTo(a * s, b * w * 1.95 * broad)); ctx.closePath();
     const green = hsl2rgb(f.hue, 0.55, 0.4), tone = q < 0.3 ? mixc(green, [214, 176, 52], q / 0.3) : mixc([214, 176, 52], [120, 78, 40], clamp((q - 0.3) / 0.35, 0, 1));
     ctx.fillStyle = ink || `rgba(${tone.map(Math.round).join(',')},${1 - 0.78 * lace})`; ctx.fill();
     ctx.strokeStyle = ink || col(hsl2rgb(f.hue, 0.6, 0.22), [185, 154, 106], ease(q)); ctx.lineWidth = 1.5; ctx.stroke();
@@ -1742,12 +1735,35 @@ function drawHusk(K, t, m, ink) {
     }
     ctx.restore();
   }
+  drawHuskFruit(K, m, now, dried, ink);
   drawHuskHead(K, t, m, now, wood, ink);
+}
+const HUSK_LEAF = { oak: 'oak', maple: 'maple', pumpkin: 'pumpkin', sunflower: 'heart', mint: 'tooth', rose: 'tooth', tomato: 'tooth', mango: 'lance', gum: 'lance', bamboo: 'lance', lavender: 'lance', rosemary: 'lance', redwood: 'lance', pine: 'lance', palm: 'lance', basil: 'oval', lemon: 'oval', blueberry: 'oval', trap: 'oval' };
+//                  colour, width, length, how many hang together
+const HUSK_FRUIT = { tomato: [[224, 42, 30], 9, 9, 3], cherry: [[190, 12, 46], 5.5, 5.5, 2], apple: [[212, 40, 48], 9, 8.5, 1], lemon: [[255, 214, 34], 7, 10, 1], mango: [[244, 150, 30], 9, 13, 1],
+  oak: [[176, 126, 52], 4.5, 6.5, 2], blueberry: [[72, 96, 190], 4.5, 4.5, 4], sprout: [[236, 116, 40], 7, 7, 1], pine: [[122, 80, 44], 7, 11, 1], rose: [[218, 72, 30], 5, 7, 1], cactus: [[218, 46, 92], 6, 8, 1] };
+// each plant carries its own fruit; as it dies they wrinkle, brown and fall
+function drawHuskFruit(K, m, now, dried, ink) {
+  const F = HUSK_FRUIT[K.type];
+  if (!F) return;
+  const [c, rx, ry, bunch] = F, k = K.H / 260;
+  K.limbs.filter(q => !q.twig).forEach((q, n) => {
+    if (n % 2 && K.type !== 'tomato') return;
+    const at = q.pts[2], u = dried(at.l[0], at.l[1]), falls = n % 4 === 0, drop = falls ? clamp((u - 0.45) / 0.55, 0, 1) : 0;
+    let [x, y] = now(at); y = lerp(y + ry * k * 1.6, -ry * 0.4, drop * drop); x += drop * 20;
+    for (let i = 0; i < bunch; i++) {
+      const fx = x + (i - (bunch - 1) / 2) * rx * 1.5 * k, fy = y + (i % 2) * ry * 0.9 * k, shrink = (1 - 0.45 * u) * k * 1.25;
+      if (ink) { ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(fx, fy, rx * shrink, ry * shrink, 0, 0, PI2); ctx.fill(); continue; }
+      ball(fx, fy, rx * shrink, mixc(c, [92, 60, 38], u), ry * shrink * (1 - 0.15 * u), drop * 2);
+      if (K.type === 'tomato') starCap(fx, fy - ry * shrink * 0.8, rx * shrink * 0.9, mixc([74, 132, 48], [120, 94, 56], u));
+    }
+  });
 }
 // what sits on top follows the plant's own type: bright and fresh, then shrivelled and hanging
 function drawHuskHead(K, t, m, now, wood, ink) {
   const { T, H, form } = K, tip = K.stems[0].pts[22], [hx, hy] = now(tip), u = ease(m * 1.75), R = H * 0.068;
-  if (form === 'cone' || form === 'bamboo' || form === 'palm') return;
+  if (form === 'palm') { for (let i = 0; i < 6; i++) { const x = hx + ((i % 3) - 1) * R * 0.9, y = hy + R * (0.7 + Math.floor(i / 3) * 0.8) + (i % 2 ? u * R * 5 : 0); if (ink) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x, y, R * 0.55, 0, 7); ctx.fill(); } else ball(x, y, R * 0.55 * (1 - 0.2 * u), mixc([122, 82, 38], [70, 50, 32], u), R * 0.66); } return; }
+  if (form === 'cone' || form === 'bamboo') return;
   if (form === 'cactus') {
     if (!ink && u < 1) { ctx.fillStyle = `rgba(255,77,125,${1 - u})`; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse(hx + Math.cos(i) * 9, hy - 6 + Math.sin(i) * 7, 8, 5, i, 0, 7); ctx.fill(); } }
     return;
@@ -1761,6 +1777,8 @@ function drawHuskHead(K, t, m, now, wood, ink) {
     for (let i = -2; i <= 2; i++) { const a = lerp(-Math.PI / 2 + i * 0.5, Math.PI / 2 + i * 0.3, u), l = R * lerp(1.3, 1, u); oval(Math.cos(a) * l * 0.7, Math.sin(a) * l * 0.7, l * 0.7, l * lerp(0.3, 0.16, u), a, shade([127, 196, 90], [122, 86, 46])); }
   } else if (kind === 'spike') {                            // a spire of tiny flowers
     for (let i = 0; i < 9; i++) oval((i % 2 ? 1 : -1) * R * lerp(0.4, 0.22, u), lerp(R * 0.8 - i * R * 0.38, i * R * 0.32, u), R * lerp(0.42, 0.24, u), R * lerp(0.36, 0.3, u), 0, shade(hexRgb(T.petal), [120, 96, 70]));
+  } else if (K.type === 'tomato' || K.type === 'pumpkin') {       // yellow star flowers
+    for (const [dx, dy] of [[0, 0], [-1.3, 0.8], [1.2, 1]]) for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4 - Math.PI / 2 + u * 1.5; oval(dx * R + Math.cos(a) * R * lerp(0.75, 0.3, u), dy * R + Math.sin(a) * R * lerp(0.75, 0.3, u), R * lerp(0.7, 0.36, u), R * lerp(0.26, 0.13, u), a, shade([255, 206, 34], [128, 92, 44])); }
   } else if (kind === 'rose') {
     for (let i = 4; i >= 1; i--) oval(0, R * 0.2 * u * (4 - i), R * i * lerp(0.42, 0.22, u), R * i * lerp(0.4, 0.34, u), 0, shade(i % 2 ? [255, 93, 119] : [200, 30, 69], i % 2 ? [96, 40, 36] : [58, 24, 22]));
   } else if (kind === 'puff') {
@@ -2015,10 +2033,10 @@ function drawSky(L) {
   const g = ctx.createLinearGradient(0, 0, 0, SURF);
   g.addColorStop(0, css(mixc(NT, DT, L)));
   g.addColorStop(1, css(mixc(NB, DB, L)));
-  ctx.fillStyle = g; ctx.fillRect(cx - 40, -40, viewW + 80, SURF + 40);
-  if (S.rain.on) { ctx.fillStyle = 'rgba(40,58,78,0.28)'; ctx.fillRect(cx - 40, -40, viewW + 80, SURF + 40); }
+  ctx.fillStyle = g; ctx.fillRect(cx - 40, -240, viewW + 80, SURF + 240);
+  if (S.rain.on) { ctx.fillStyle = 'rgba(40,58,78,0.28)'; ctx.fillRect(cx - 40, -240, viewW + 80, SURF + 240); }
   const tint = SEASONS[S.seasonIdx].tint;
-  if (tint) { ctx.fillStyle = `rgba(120,110,80,${tint * 0.12})`; ctx.fillRect(cx - 40, -40, viewW + 80, SURF + 40); }
+  if (tint) { ctx.fillStyle = `rgba(120,110,80,${tint * 0.12})`; ctx.fillRect(cx - 40, -240, viewW + 80, SURF + 240); }
   if (L < 0.6) {
     const a = clamp((0.6 - L) * 2, 0, 1) * (S.rain.on ? 0.3 : 1);
     for (let i = 0; i < 120; i++) {
@@ -2555,7 +2573,7 @@ function drawStormSky() {
   const d = stormDark();
   if (!d) return;
   const cx = S.cam.x;
-  ctx.fillStyle = `rgba(14,18,36,${0.62 * d})`; ctx.fillRect(cx - 40, -40, viewW + 80, SURF + 40);
+  ctx.fillStyle = `rgba(14,18,36,${0.62 * d})`; ctx.fillRect(cx - 40, -240, viewW + 80, SURF + 240);
   const img = stormCloudSprite();
   ctx.globalAlpha = d;
   let top = 0;                                   // hang the clouds at the top of whatever sky is on screen
@@ -3062,51 +3080,6 @@ function drawLeafShape(x, y, ang, Lf, hue, lit, wide = 1) {
   ctx.beginPath(); ctx.moveTo(2, 0); ctx.quadraticCurveTo(Lf * 0.5, -1, Lf * 0.86, 0); ctx.stroke();
   ctx.restore();
 }
-function drawForm(p, P, T, stemCol, bare) {
-  const g = Math.min(1, (p.stemH - 30) / 160);
-  if (T.form === 'palm') {
-    ctx.strokeStyle = 'rgba(70,48,26,.55)'; ctx.lineWidth = 2;        // ringed trunk
-    for (let u = 0.08; u < 0.95; u += 0.1) { const q = bez(u, P, p.x); ctx.beginPath(); ctx.moveTo(q.x - 7, q.y); ctx.quadraticCurveTo(q.x, q.y + 4, q.x + 7, q.y); ctx.stroke(); }
-    const R = 30 + 38 * g;
-    for (const [dx, dy] of [[-1, 0.25], [-0.85, -0.45], [-0.3, -0.8], [0.3, -0.8], [0.85, -0.45], [1, 0.25]]) {
-      const ex = P.tx + dx * R, ey = P.ty + dy * R * 0.8 + 6, mx = P.tx + dx * R * 0.5, my = P.ty + dy * R - 16;
-      ctx.strokeStyle = '#2f7d32'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(P.tx, P.ty); ctx.quadraticCurveTo(mx, my, ex, ey); ctx.stroke();
-      ctx.strokeStyle = '#46a83f'; ctx.lineWidth = 3;
-      for (let u = 0.2; u <= 1; u += 0.13) {
-        const x = (1 - u) * (1 - u) * P.tx + 2 * u * (1 - u) * mx + u * u * ex, y = (1 - u) * (1 - u) * P.ty + 2 * u * (1 - u) * my + u * u * ey;
-        ctx.beginPath(); ctx.moveTo(x - 6, y + 13 * (1 - u) + 4); ctx.lineTo(x, y); ctx.lineTo(x + 6, y + 13 * (1 - u) + 4); ctx.stroke();
-      }
-    }
-  } else if (T.form === 'boab') {
-    const w = 15 + 30 * g, neck = SURF - p.stemH * 0.72;
-    if (!bare) { ctx.fillStyle = '#3f7a34'; for (const [ox, oy, r] of [[-24, 4, 17], [0, -10, 22], [24, 4, 17]]) { ctx.beginPath(); ctx.arc(P.tx + ox * (0.5 + g / 2), P.ty + oy, r * (0.5 + g / 2), 0, 7); ctx.fill(); } }
-    const grad = ctx.createLinearGradient(p.x - w, 0, p.x + w, 0);
-    grad.addColorStop(0, '#6f5d4c'); grad.addColorStop(0.4, '#b9a58c'); grad.addColorStop(1, '#6a594a');
-    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(p.x - w * 0.7, SURF);
-    ctx.bezierCurveTo(p.x - w * 1.5, SURF - p.stemH * 0.3, p.x - w * 0.5, neck + 10, P.cx - 8, neck);
-    ctx.lineTo(P.cx + 8, neck);
-    ctx.bezierCurveTo(p.x + w * 0.5, neck + 10, p.x + w * 1.5, SURF - p.stemH * 0.3, p.x + w * 0.7, SURF); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#7d6a56'; ctx.lineWidth = 5;
-    for (const d of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(P.cx + d * 6, neck + 3); ctx.quadraticCurveTo(P.cx + d * 14, P.ty + 14, P.tx + d * 26 * (0.5 + g / 2), P.ty + Math.abs(d) * 6 - 4); ctx.stroke(); }
-  } else if (T.form === 'bamboo') {
-    for (const [dx, k] of [[-18, 0.72], [0, 1], [17, 0.86]]) {
-      const top = SURF - p.stemH * k;
-      if (dx) { ctx.strokeStyle = stemCol; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(p.x + dx, SURF); ctx.lineTo(p.x + dx * 1.25, top); ctx.stroke(); for (let i = 0; i < 3; i++) drawLeafShape(p.x + dx * 1.25, top + i * 12, dx < 0 ? Math.PI + 0.5 - i * 0.3 : -0.5 + i * 0.3, 22, 90, S.light, 0.4); }
-      ctx.strokeStyle = '#4f7a24'; ctx.lineWidth = 3;
-      for (let y = SURF - 24; y > top + 6; y -= 24) { const x = dx ? p.x + dx * (1 + 0.25 * (SURF - y) / (SURF - top)) : bez((SURF - y) / p.stemH, P, p.x).x; ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); ctx.stroke(); }
-    }
-  } else if (T.form === 'cactus') {
-    const arm = (side, at, rise) => {
-      const q = bez(at, P, p.x), x = q.x + side * (16 + 12 * g);
-      for (const [col, lw] of [['#2c6b3e', 17], [stemCol, 12]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.quadraticCurveTo(x, q.y + 4, x, q.y - rise * g - 8); ctx.stroke(); }
-    };
-    if (p.stemH >= 60) arm(-1, 0.42, 36);
-    if (p.stemH >= 90) arm(1, 0.6, 30);
-    for (const [col, lw] of [['#2c6b3e', 24], [stemCol, 18]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(p.x, SURF - 4); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke(); }
-    ctx.strokeStyle = '#eef6d0'; ctx.lineWidth = 1.2;
-    for (let u = 0.1; u < 1; u += 0.11) { const q = bez(u, P, p.x); for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(q.x + d * 8, q.y); ctx.lineTo(q.x + d * 13, q.y - 3); ctx.stroke(); } }
-  }
-}
 // a small grave where a plant was lost, with its last leaves coming down
 function fallingLeaf(x, y, rot, size) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = '#b8742c'; ctx.beginPath(); ctx.ellipse(0, 0, size, size * 0.45, 0, 0, 7); ctx.fill(); ctx.restore(); }
 function drawGraveMini(p) {
@@ -3120,6 +3093,771 @@ function drawGraveMini(p) {
   }
   if (age < 3.5) for (let i = 0; i < 9; i++) fallingLeaf(p.x + (i - 4) * 9 + Math.sin(i * 2.1 + age * 3) * 14, Math.min(SURF - 3, SURF - p.stemH * (0.5 + (i % 4) * 0.16) + age * 62), age * 3 + i, 7);
 }
+// ---------- plant art: every type is built the way the real plant grows ----------
+const hsh = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+const PI2 = Math.PI * 2, DOWN = Math.PI / 2;
+const rgbs = (c, a = 1) => `rgba(${c.map(v => Math.round(clamp(v, 0, 255))).join(',')},${a})`;
+const lift = (c, k) => c.map(v => k >= 0 ? v + (255 - v) * k : v * (1 + k));
+const tint = (c, k) => [c[0] * (1 + k * 1.25), c[1] * (1 + k), c[2] * (1 + k * 0.45)];
+const LEAF_RGB = {
+  redwood: [46, 94, 58], pine: [42, 100, 72], mango: [44, 110, 50], palm: [70, 142, 54], bamboo: [126, 178, 60], cactus: [70, 138, 84],
+  oak: [80, 128, 46], cherry: [86, 142, 54], jacaranda: [100, 154, 66], boab: [88, 134, 56], lavender: [128, 160, 134], sprout: [100, 172, 62],
+  sunflower: [88, 140, 50], tomato: [76, 138, 56], pumpkin: [72, 128, 52], bean: [92, 158, 56], apple: [78, 132, 56], maple: [92, 146, 50],
+  lemon: [42, 118, 50], gum: [112, 148, 122], blueberry: [82, 130, 76], rose: [50, 104, 54], basil: [92, 170, 54], rosemary: [86, 122, 94],
+  mint: [68, 156, 84], trap: [126, 176, 58]
+};
+const AUTUMN_RGB = { maple: [218, 62, 28], oak: [170, 108, 38], cherry: [214, 116, 40], apple: [200, 158, 46], jacaranda: [198, 178, 58], boab: [190, 162, 54], blueberry: [172, 52, 42] };
+function leafTone(type) {
+  if (S.seasonIdx === 2 && AUTUMN_RGB[type]) return 'fall';
+  return 'green';
+}
+function leafColour(type, tone, wilt = 0) {
+  const c = tone === 'fall' ? AUTUMN_RGB[type] : LEAF_RGB[type] || LEAF_RGB.sprout;
+  return wilt ? mixc(c, [156, 128, 66], wilt) : c;
+}
+
+// ----- leaf outlines, one unit long, stalk at the origin, pointing along +x -----
+function halfLeaf(shape, x) {
+  const s = Math.max(0, Math.sin(Math.PI * clamp(x, 0, 1)));
+  switch (shape) {
+    case 'ovate': return Math.sin(Math.PI * Math.pow(x, 0.72)) * (1 + 0.05 * ((x * 14) % 1));
+    case 'lance': return Math.pow(s, 0.85);
+    case 'oval': return Math.pow(s, 0.6);
+    case 'tooth': return Math.sin(Math.PI * Math.pow(x, 0.75)) * (0.86 + 0.28 * ((x * 8) % 1));
+    case 'oak': return Math.sin(Math.PI * Math.pow(x, 0.8)) * (0.58 + 0.42 * Math.pow(Math.abs(Math.sin(x * Math.PI * 4.2 + 0.4)), 0.7));
+    case 'heart': return x < 0.03 ? 0.55 : Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(x * 0.92 + 0.08, 0.55))), 0.9) * (1 + 0.05 * ((x * 12) % 1));
+    default: return s;
+  }
+}
+const OUTLINES = {};
+function outline(shape) {
+  if (OUTLINES[shape]) return OUTLINES[shape];
+  let pts = [];
+  if (shape === 'maple') {
+    const half = [[0, 0.02], [0.2, 0.3], [0.08, 0.34], [0.3, 0.44], [0.34, 0.34], [0.44, 0.56], [0.52, 0.42], [0.6, 0.46], [0.56, 0.2], [0.74, 0.24], [0.72, 0.14], [0.86, 0.1], [1, 0]];
+    pts = half.concat(half.slice(1, -1).reverse().map(([x, y]) => [x, -y]));
+  } else if (shape === 'pumpkin') {
+    for (let i = 0; i <= 60; i++) { const a = i / 60 * PI2 - Math.PI, r = 0.5 * (0.84 + 0.16 * Math.cos(a * 5)) * (1 + 0.04 * (i % 2)); pts.push([0.5 + Math.cos(a) * r, Math.sin(a) * r * 1.08]); }
+  } else {
+    const n = 34;
+    for (let i = 0; i <= n; i++) pts.push([i / n, -halfLeaf(shape, i / n) * 0.5]);
+    for (let i = n - 1; i > 0; i--) pts.push([i / n, halfLeaf(shape, i / n) * 0.5]);
+  }
+  return (OUTLINES[shape] = pts);
+}
+// one blade: shaded halves, midrib and side veins
+function blade(g, shape, x, y, ang, len, wid, c, bend = 0) {
+  const pts = outline(shape);
+  g.save(); g.translate(x, y); g.rotate(ang);
+  const at = ([u, v]) => [u * len, v * wid + bend * Math.sin(Math.PI * clamp(u, 0, 1)) * len];
+  g.beginPath(); pts.forEach((q, i) => { const [px, py] = at(q); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath();
+  const q = g.createLinearGradient(0, -wid * 0.5, len * 0.3, wid * 0.5);
+  q.addColorStop(0, rgbs(lift(c, 0.22))); q.addColorStop(0.48, rgbs(c)); q.addColorStop(0.52, rgbs(lift(c, -0.2))); q.addColorStop(1, rgbs(lift(c, -0.32)));
+  g.fillStyle = q; g.fill();
+  g.strokeStyle = rgbs(lift(c, -0.45), 0.7); g.lineWidth = Math.max(0.5, len * 0.012); g.stroke();
+  g.strokeStyle = rgbs(lift(c, 0.42), 0.75); g.lineWidth = Math.max(0.5, len * 0.022);
+  const mid = u => bend * Math.sin(Math.PI * u) * len;
+  g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, mid(0.5) * 1.6, len * 0.92, mid(0.92)); g.stroke();
+  if (len > 14) {
+    g.lineWidth = Math.max(0.4, len * 0.01); g.strokeStyle = rgbs(lift(c, 0.35), 0.5);
+    for (let i = 1; i <= 4; i++) { const u = i * 0.17; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(u * len, mid(u)); g.quadraticCurveTo((u + 0.1) * len, mid(u) + s * wid * 0.17, (u + 0.17) * len, mid(u) + s * wid * halfLeaf(shape === 'maple' || shape === 'pumpkin' ? 'oval' : shape, u + 0.17) * 0.38); g.stroke(); } }
+  }
+  g.restore();
+}
+// a whole leaf of each kind, compound ones included, drawn L long from (0,0)
+function paintLeaf(g, type, L, c) {
+  const stalk = (to, w = 0.03) => { g.strokeStyle = rgbs(lift(c, -0.15)); g.lineWidth = L * w; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(L * to * 0.5, -L * 0.02, L * to, 0); g.stroke(); };
+  const one = (shape, w, stem = 0.14, bend = 0) => { stalk(stem + 0.04, 0.035); blade(g, shape, L * stem, 0, 0, L * (1 - stem), L * w, c, bend); };
+  switch (type) {
+    case 'oak': return one('oak', 0.62);
+    case 'maple': { stalk(0.3, 0.035); blade(g, 'maple', L * 0.24, 0, 0, L * 0.76, L * 0.82, c); g.strokeStyle = rgbs(lift(c, 0.4), 0.7); g.lineWidth = L * 0.014; for (const [x, y] of [[0.72, 0.3], [0.72, -0.3], [0.5, 0.38], [0.5, -0.38]]) { g.beginPath(); g.moveTo(L * 0.28, 0); g.lineTo(L * x, L * y); g.stroke(); } return; }
+    case 'pumpkin': { stalk(0.24, 0.05); blade(g, 'pumpkin', L * 0.18, 0, 0, L * 0.82, L * 0.82, c); g.strokeStyle = rgbs(lift(c, 0.45), 0.7); g.lineWidth = L * 0.018; for (let a = -2; a <= 2; a++) { g.beginPath(); g.moveTo(L * 0.22, 0); g.quadraticCurveTo(L * 0.45, L * a * 0.1, L * (0.92 - Math.abs(a) * 0.14), L * a * 0.17); g.stroke(); } return; }
+    case 'sunflower': return one('heart', 0.74, 0.2);
+    case 'cherry': case 'apple': case 'sprout': return one('ovate', type === 'cherry' ? 0.46 : 0.56);
+    case 'lemon': return one('oval', 0.48);
+    case 'basil': return one('oval', 0.66, 0.12, 0.05);
+    case 'mint': return one('tooth', 0.6, 0.08);
+    case 'mango': return one('lance', 0.28, 0.1, 0.06);
+    case 'bamboo': return one('lance', 0.18, 0.06);
+    case 'gum': return one('lance', 0.2, 0.12, 0.16);
+    case 'blueberry': return one('oval', 0.54, 0.1);
+    case 'lavender': { stalk(0.1); for (const [a, l] of [[0, 0.92], [-0.22, 0.7], [0.24, 0.66]]) blade(g, 'lance', L * 0.06, 0, a, L * l, L * 0.09, c); return; }
+    case 'tomato': case 'rose': {
+      stalk(0.72, 0.028);
+      const shape = 'tooth', big = type === 'tomato';
+      for (const [u, l] of big ? [[0.22, 0.26], [0.34, 0.16], [0.46, 0.34], [0.62, 0.2]] : [[0.26, 0.32], [0.5, 0.36]]) for (const s of [-1, 1]) blade(g, shape, L * u, 0, s * (big ? 1.05 : 0.95), L * l, L * l * (big ? 0.6 : 0.66), lift(c, s * 0.06));
+      blade(g, shape, L * 0.66, 0, 0, L * 0.34, L * 0.22, c); return;
+    }
+    case 'bean': { stalk(0.5, 0.03); for (const [a, x, l] of [[-1.15, 0.45, 0.42], [1.15, 0.45, 0.42], [0, 0.52, 0.48]]) blade(g, 'ovate', L * x, 0, a, L * l, L * l * 0.7, c); return; }
+    case 'jacaranda': {
+      stalk(0.9, 0.016);
+      for (let i = 1; i <= 7; i++) for (const s of [-1, 1]) {
+        const x = L * i * 0.12, a = s * 0.95, l = L * (0.34 - Math.abs(i - 3.5) * 0.03);
+        g.strokeStyle = rgbs(lift(c, -0.1)); g.lineWidth = L * 0.008; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + Math.cos(a) * l, Math.sin(a) * l); g.stroke();
+        for (let k = 1; k <= 6; k++) for (const t of [-1, 1]) blade(g, 'oval', x + Math.cos(a) * l * k / 6.4, Math.sin(a) * l * k / 6.4, a + t * 1.1, L * 0.065, L * 0.028, lift(c, 0.04 * t));
+      }
+      return;
+    }
+    case 'boab': { stalk(0.3, 0.03); for (const a of [-1.3, -0.65, 0, 0.65, 1.3]) blade(g, 'lance', L * 0.28, 0, a, L * (0.72 - Math.abs(a) * 0.18), L * 0.2, c); return; }
+    case 'pine': {
+      stalk(0.55, 0.04);
+      g.lineCap = 'round';
+      for (let i = 0; i < 70; i++) { const x = L * (0.2 + hsh(i, 1) * 0.45), a = (hsh(i, 2) - 0.5) * 2.6, l = L * (0.28 + hsh(i, 3) * 0.22); g.strokeStyle = rgbs(lift(c, (hsh(i, 4) - 0.45) * 0.45)); g.lineWidth = L * 0.016; g.beginPath(); g.moveTo(x, (hsh(i, 5) - 0.5) * L * 0.06); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5, Math.sin(a) * l * 0.55, x + Math.cos(a) * l, Math.sin(a) * l); g.stroke(); }
+      return;
+    }
+    case 'redwood': {
+      stalk(0.95, 0.025); g.lineCap = 'round';
+      for (let i = 0; i < 34; i++) { const x = L * (0.06 + i * 0.027), l = L * 0.19 * (1 - Math.pow(i / 36, 3)); for (const s of [-1, 1]) { g.strokeStyle = rgbs(lift(c, s < 0 ? 0.12 : -0.14)); g.lineWidth = L * 0.022; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + l * 0.6, s * l); g.stroke(); } }
+      return;
+    }
+    case 'rosemary': {
+      g.strokeStyle = '#6e5a40'; g.lineWidth = L * 0.04; g.beginPath(); g.moveTo(0, 0); g.lineTo(L * 0.9, 0); g.stroke(); g.lineCap = 'round';
+      for (let i = 0; i < 26; i++) for (const s of [-1, 1]) { const x = L * (0.05 + i * 0.034), a = s * (0.55 + hsh(i, s) * 0.55); g.strokeStyle = rgbs(lift(c, (hsh(i, 7 + s) - 0.4) * 0.4)); g.lineWidth = L * 0.028; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + Math.cos(a) * L * 0.17, Math.sin(a) * L * 0.17); g.stroke(); }
+      return;
+    }
+    case 'palm': {                                            // a whole frond
+      g.lineCap = 'round';
+      const spine = u => [u * L, Math.sin(u * Math.PI) * -L * 0.1 + u * u * L * 0.16];
+      for (let i = 2; i < 30; i++) { const u = i / 30, [x, y] = spine(u), l = L * 0.27 * Math.sin(Math.PI * Math.pow(u, 0.8)) + L * 0.05; for (const s of [-1, 1]) blade(g, 'lance', x, y, s * (1.25 - u * 0.55) + 0.12, l, L * 0.034, lift(c, s < 0 ? 0.1 : -0.12), s * 0.06); }
+      g.strokeStyle = rgbs(lift(c, 0.3)); g.lineWidth = L * 0.018; g.beginPath(); for (let i = 0; i <= 30; i++) { const [x, y] = spine(i / 30); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); return;
+    }
+    default: return one('ovate', 0.55);
+  }
+}
+const SPRITES = {};
+const LEAF_PX = 110;
+function leafImg(type, tone, wiltStep) {
+  const key = type + tone + wiltStep;
+  return SPRITES[key] || (SPRITES[key] = sheetOf(LEAF_PX + 12, LEAF_PX + 12, 1, g => { g.translate(6, (LEAF_PX + 12) / 2); paintLeaf(g, type, LEAF_PX, leafColour(type, tone, wiltStep * 0.3)); }));
+}
+function stamp(img, x, y, ang, L, flip) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (flip) ctx.scale(1, -1);
+  const k = L / LEAF_PX; ctx.drawImage(img, -6 * k, -img.height / 2 * k, img.width * k, img.height * k);
+  ctx.restore();
+}
+const wiltStep = w => Math.min(2, Math.round(w * 2.4));
+function leafAt(type, x, y, ang, L, wilt = 0, flip = false) { stamp(leafImg(type, leafTone(type), wiltStep(wilt)), x, y, ang, L, flip); }
+
+// a clump of foliage seen from outside: many real leaves, darker inside, lit from the upper left
+function clumpImg(type, tone, wiltN, shade) {
+  const key = 'c' + type + tone + wiltN + shade;
+  return SPRITES[key] || (SPRITES[key] = sheetOf(160, 160, 1.4, g => {
+    const c = leafColour(type, tone, wiltN * 0.3), hang = type === 'gum' || type === 'mango';
+    const n = type === 'jacaranda' ? 34 : type === 'blueberry' ? 110 : type === 'pumpkin' ? 26 : 78;
+    const len = { jacaranda: 52, gum: 46, mango: 46, maple: 34, oak: 33, blueberry: 19, cherry: 30, apple: 28, lemon: 28 }[type] || 30;
+    for (let i = 0; i < n; i++) {
+      const a = hsh(i, 3) * PI2, d = Math.sqrt(hsh(i, 4)) * (80 - len * 0.62);
+      const x = 80 + Math.cos(a) * d, y = 80 + Math.sin(a) * d * 0.9;
+      const lit = clamp((80 - y) / 90 + (80 - x) / 200 + (i / n - 0.5) * 0.7 + shade, -0.55, 0.32);
+      const dir = hang ? DOWN + (hsh(i, 5) - 0.5) * 1.3 : a + (hsh(i, 5) - 0.5) * 1.6 + 0.3;
+      g.save(); g.translate(x - Math.cos(dir) * len * 0.4, y - Math.sin(dir) * len * 0.4); g.rotate(dir);
+      paintLeaf(g, type, len * (0.75 + hsh(i, 6) * 0.45), tint(c, lit)); g.restore();
+    }
+  }));
+}
+function clump(type, x, y, r, wilt, shade = 0, turn = 0) {
+  const img = clumpImg(type, leafTone(type), wiltStep(wilt), shade);
+  ctx.save(); ctx.translate(x, y); if (turn) ctx.rotate(turn); ctx.drawImage(img, -r, -r, r * 2, r * 2); ctx.restore();
+}
+
+// ----- wood, flowers and fruit -----
+function limbPath(x0, y0, mx, my, x1, y1, w0, w1, col, shine = 0.3) {
+  const n = 9, L = [], R = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t, x = u * u * x0 + 2 * u * t * mx + t * t * x1, y = u * u * y0 + 2 * u * t * my + t * t * y1;
+    const dx = 2 * u * (mx - x0) + 2 * t * (x1 - mx), dy = 2 * u * (my - y0) + 2 * t * (y1 - my), d = Math.hypot(dx, dy) || 1, w = lerp(w0, w1, t) / 2;
+    L.push([x - dy / d * w, y + dx / d * w]); R.push([x + dy / d * w, y - dx / d * w]);
+  }
+  ctx.fillStyle = rgbs(col); ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]);
+  for (const q of L) ctx.lineTo(q[0], q[1]);
+  for (let i = n; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+  ctx.closePath(); ctx.fill();
+  if (w0 > 3) {                                                   // round it: light down one side, shadow down the other
+    ctx.lineCap = 'round';
+    for (const [side, light] of [[0.26, shine], [-0.28, -0.34]]) {
+      ctx.strokeStyle = rgbs(lift(col, light)); ctx.lineWidth = Math.max(1, (w0 + w1) * 0.11); ctx.beginPath();
+      for (let i = 0; i <= n; i++) { const a = side > 0 ? L[i] : R[i], b = side > 0 ? R[i] : L[i], k = 0.5 - Math.abs(side); const x = lerp(a[0], b[0], k), y = lerp(a[1], b[1], k); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.stroke();
+    }
+  }
+}
+function stemLine(x0, y0, mx, my, x1, y1, w, col) {
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = rgbs(lift(col, -0.35)); ctx.lineWidth = w + 1.4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke();
+  ctx.strokeStyle = rgbs(col); ctx.lineWidth = w; ctx.stroke();
+  ctx.strokeStyle = rgbs(lift(col, 0.35), 0.8); ctx.lineWidth = w * 0.3; ctx.stroke();
+}
+const BALLS = new Map();
+function ball(x, y, r, c, ry = r, rot = 0) {
+  const tone = c.map(v => Math.round(clamp(v, 0, 255) / 8) * 8), key = tone[0] << 18 | tone[1] << 9 | tone[2];
+  let img = BALLS.get(key);
+  if (!img) {
+    img = sheetOf(64, 64, 1, g => {
+      const q = g.createRadialGradient(32 - 11, 32 - 13, 2.5, 32, 32, 35);
+      q.addColorStop(0, rgbs(lift(tone, 0.55))); q.addColorStop(0.35, rgbs(tone)); q.addColorStop(1, rgbs(lift(tone, -0.5)));
+      g.fillStyle = q; g.beginPath(); g.arc(32, 32, 31.5, 0, PI2); g.fill();
+    });
+    BALLS.set(key, img);
+  }
+  if (rot) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.drawImage(img, -r, -ry, r * 2, ry * 2); ctx.restore(); }
+  else ctx.drawImage(img, x - r, y - ry, r * 2, ry * 2);
+}
+function glint(x, y, r) { ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.65, -0.6, 0, PI2); ctx.fill(); }
+// petals around a centre; 'notch' gives blossom its little dent
+function corolla(x, y, r, n, c, turn = 0, wide = 0.62, notch = false, squash = 1) {
+  for (let i = 0; i < n; i++) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, squash); ctx.rotate(turn + i * PI2 / n);
+    const q = ctx.createLinearGradient(0, 0, r, 0); q.addColorStop(0, rgbs(lift(c, -0.22))); q.addColorStop(0.5, rgbs(c)); q.addColorStop(1, rgbs(lift(c, 0.4)));
+    ctx.fillStyle = q; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(r * 0.2, -r * wide, r * 0.95, -r * wide, r, notch ? -r * 0.09 : 0);
+    if (notch) ctx.lineTo(r * 0.86, 0);
+    ctx.lineTo(r, notch ? r * 0.09 : 0); ctx.bezierCurveTo(r * 0.95, r * wide, r * 0.2, r * wide, 0, 0); ctx.fill();
+    ctx.restore();
+  }
+}
+function starCap(x, y, r, c = [74, 132, 48]) { ctx.fillStyle = rgbs(c); ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - DOWN, d = i % 2 ? r * 0.35 : r; ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.55); } ctx.closePath(); ctx.fill(); }
+function hang(x0, y0, x1, y1, col = [92, 128, 52], w = 1.2) { ctx.strokeStyle = rgbs(col); ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0, (y0 + y1) / 2, x1, y1); ctx.stroke(); }
+const growth = p => clamp((p.stemH - 30) / 170, 0, 1);
+const breeze = (p, i, a = 0.06) => Math.sin(S.t * 1.4 + i * 1.7 + p.x * 0.02) * a;
+
+// ----- where each habit carries the leaves the pests can reach -----
+const HABIT = {
+  oak: 'tree', cherry: 'tree', jacaranda: 'tree', apple: 'tree', maple: 'tree', lemon: 'tree', mango: 'tree', gum: 'tree',
+  pine: 'conifer', redwood: 'conifer', palm: 'palm', boab: 'boab', bamboo: 'bamboo', cactus: 'cactus', sunflower: 'sunflower', tomato: 'tomato',
+  pumpkin: 'pumpkin', bean: 'bean', sprout: 'sprout', rose: 'rose', blueberry: 'blueberry', basil: 'herb', mint: 'herb', rosemary: 'rosemary', lavender: 'lavender', trap: 'trap'
+};
+const TREE = {
+  //          fork: trunk height; rx, ry: crown; w: trunk width; bark
+  oak:       { fork: 0.34, rx: 82, ry: 56, w: 20, bark: [104, 82, 62], clumps: 17 },
+  cherry:    { fork: 0.32, rx: 72, ry: 50, w: 13, bark: [112, 62, 56], clumps: 15 },
+  jacaranda: { fork: 0.42, rx: 86, ry: 44, w: 12, bark: [134, 112, 92], clumps: 15 },
+  apple:     { fork: 0.30, rx: 66, ry: 52, w: 14, bark: [116, 92, 72], clumps: 15 },
+  maple:     { fork: 0.32, rx: 62, ry: 64, w: 13, bark: [110, 90, 76], clumps: 17 },
+  lemon:     { fork: 0.26, rx: 52, ry: 52, w: 10, bark: [126, 108, 80], clumps: 14 },
+  mango:     { fork: 0.30, rx: 70, ry: 60, w: 16, bark: [96, 78, 62], clumps: 19 },
+  gum:       { fork: 0.52, rx: 64, ry: 50, w: 12, bark: [206, 196, 176], clumps: 11 }
+};
+function crownOf(p, P) {
+  const T = TREE[p.type], g = growth(p), k = 0.3 + 0.7 * g;
+  const rx = T.rx * k, ry = Math.min(T.ry * k, p.stemH * 0.42);
+  return { T, g, rx, ry, cx: P.tx, cy: P.ty + ry * 0.78 };
+}
+function coniferOf(p, P) {
+  const g = growth(p), red = p.type === 'redwood';
+  return { g, red, top: P.ty - (red ? 62 : 26) * g - 8, base: SURF - p.stemH * (red ? 0.3 : 0.24), half: (red ? 46 : 52) * (0.35 + 0.65 * g) };
+}
+function canes(p, P, n, spread, tall = 1) {                        // several stems rising from one crown
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const u = n === 1 ? 0 : i / (n - 1) * 2 - 1, k = (i === (n >> 1) ? 1 : 0.62 + hsh(i, 9) * 0.28) * tall;
+    const x1 = p.x + u * spread * (0.4 + 0.6 * growth(p)) + (P.tx - p.x) * k, y1 = SURF - (SURF - P.ty) * k;
+    out.push({ x0: p.x + u * 4, y0: SURF, mx: p.x + u * spread * 0.2, my: SURF - (SURF - y1) * 0.72, x1, y1, side: u < 0 ? -1 : 1 });
+  }
+  return out;
+}
+const caneAt = (c, t) => { const u = 1 - t; return { x: u * u * c.x0 + 2 * u * t * c.mx + t * t * c.x1, y: u * u * c.y0 + 2 * u * t * c.my + t * t * c.y1 }; };
+const HERBS = { basil: { n: 5, spread: 40, len: 27 }, mint: { n: 7, spread: 44, len: 22 } };
+function leafSpot(p, i, P) {
+  const h = HABIT[p.type] || 'sprout', g = growth(p), n = Math.max(1, p.leaves), side = i % 2 ? 1 : -1, w = p.wilt;
+  const out = (x, y, ang, Lf, t) => ({ x, y, ang: ang + (Math.cos(ang) >= 0 ? w : -w) * 0.9 + breeze(p, i), Lf, t });
+  const flat = side < 0 ? Math.PI + 0.3 : -0.3;
+  const t = clamp((SURF - P.ty) ? 0.2 + 0.72 * (n === 1 ? 0 : i / (n - 1)) : 0.5, 0, 1);
+  if (h === 'tree') {
+    const C = crownOf(p, P), a = i * 2.39996 + 1, d = 0.45 + 0.5 * hsh(i, 2);
+    return out(C.cx + Math.cos(a) * C.rx * d, C.cy + Math.abs(Math.sin(a)) * C.ry * d * 0.9 - C.ry * 0.1, Math.cos(a) >= 0 ? 0.35 : Math.PI - 0.35, 19 + 7 * g, t);
+  }
+  if (h === 'conifer') {
+    const C = coniferOf(p, P), u = 0.3 + 0.65 * ((i * 0.618) % 1), y = lerp(C.top, C.base, u), x = lerp(P.tx, p.x, u);
+    return out(x + side * C.half * u * 0.55, y, side < 0 ? Math.PI - 0.1 : 0.1, 22 + 8 * g, u);
+  }
+  if (h === 'palm') { const a = -Math.PI + 0.25 + ((i * 0.618) % 1) * (Math.PI - 0.5), R = 26 + 30 * g; return out(P.tx + Math.cos(a) * R, P.ty + Math.sin(a) * R * 0.5 + 8, a * 0.3 + (Math.cos(a) < 0 ? Math.PI : 0), 24 + 6 * g, t); }
+  if (h === 'boab') { const b = boabTips(p, P)[i % 6]; return out(b[0] + side * 4, b[1] + (i > 5 ? 8 : 0), side < 0 ? Math.PI + 0.2 - (i % 3) * 0.5 : -0.2 + (i % 3) * 0.5, 20 + 6 * g, t); }
+  if (h === 'bamboo') { const c = bambooCulms(p, P)[i % 4], u = 0.42 + 0.55 * ((i * 0.37) % 1), q = caneAt(c, u); return out(q.x, q.y, flat + 0.35 * -side * (side < 0 ? -1 : 1), 30, u); }
+  if (h === 'cactus') { const q = bez(t, P, p.x); return out(q.x + side * 7, q.y, side < 0 ? Math.PI : 0, 9, t); }
+  if (h === 'trap') { const k = Math.floor(i / 2), a = side < 0 ? Math.PI + 0.12 + (k % 4) * 0.34 + (k > 3 ? 0.17 : 0) : -0.12 - (k % 4) * 0.34 - (k > 3 ? 0.17 : 0); return out(p.x + side * 3, SURF - 6 - (k % 3) * 2, a, (32 + 34 * g) * (k > 3 ? 0.62 : 1.12 - (k % 4) * 0.08), 0.2); }
+  if (h === 'pumpkin') {
+    if (i % 3 === 2) { const u = side * (26 + (i % 6) * 9) * (0.4 + g); return out(p.x + u, SURF - 5, side < 0 ? Math.PI + 1.0 : -1.0, 24 + 14 * g, 0.1); }
+    const q = bez(t, P, p.x); return out(q.x, q.y, side < 0 ? Math.PI + 0.15 : -0.15, 30 + 14 * g - 14 * t, t);
+  }
+  if (h === 'rose' || h === 'blueberry' || h === 'rosemary') {
+    const set = h === 'rose' ? canes(p, P, 4, 48, 0.82) : h === 'blueberry' ? canes(p, P, 5, 52, 0.66) : canes(p, P, 7, 36, 0.9);
+    const c = set[i % set.length], u = 0.35 + 0.55 * ((i * 0.37) % 1), q = caneAt(c, u);
+    return out(q.x, q.y, flat + (h === 'rosemary' ? -side * 0 : 0), h === 'rose' ? 30 : h === 'blueberry' ? 18 : 24, u);
+  }
+  if (h === 'herb') { const set = canes(p, P, HERBS[p.type].n, HERBS[p.type].spread, 0.82), c = set[i % set.length], u = 0.3 + 0.6 * ((i * 0.41) % 1), q = caneAt(c, u); return out(q.x, q.y, flat, HERBS[p.type].len * (1.15 - u * 0.4), u); }
+  if (h === 'lavender') return out(p.x + side * (4 + (i % 4) * 6), SURF - 8 - (i % 3) * 7, side < 0 ? Math.PI + 0.45 + (i % 4) * 0.2 : -0.45 - (i % 4) * 0.2, 26, 0.15);
+  const q = bez(t, P, p.x);
+  const Lf = h === 'sunflower' ? 44 - 18 * t : h === 'tomato' ? 46 - 16 * t : h === 'bean' ? 34 - 10 * t : 34 - 13 * t;
+  return out(q.x, q.y, flat + (h === 'tomato' ? side * 0.45 : h === 'sunflower' ? side * 0.35 : 0), Lf, t);
+}
+function boabTips(p, P) {
+  const g = growth(p), neck = SURF - p.stemH * 0.7, R = 22 + 42 * g;
+  return [[-1, -0.25], [1, -0.3], [-0.55, -0.75], [0.5, -0.82], [0, -0.95], [-0.95, 0.1]].map(([dx, dy]) => [P.cx + dx * R, neck + dy * R * 0.75]);
+}
+function bambooCulms(p, P) {
+  const H = SURF - P.ty;
+  return [[-24, 0.74], [-8, 0.92], [8, 1], [24, 0.62]].map(([dx, k]) => ({ x0: p.x + dx, y0: SURF, mx: p.x + dx * 1.1, my: SURF - H * k * 0.55, x1: p.x + dx * 1.35 + (P.tx - p.x) * k, y1: SURF - H * k }));
+}
+
+// the leaves themselves, with chew marks where pests have been
+function gameLeaves(p, P, draw) {
+  for (let i = 0; i < p.leaves; i++) {
+    const s = leafGeom(p, i, P), flip = Math.cos(s.ang) < 0;
+    if (draw) draw(s, i, flip); else leafAt(p.type, s.x, s.y, s.ang, s.Lf * 1.12, p.wilt, flip);
+    const hp = p.leafHp[i] !== undefined ? p.leafHp[i] : 100;
+    if (hp < 70) {
+      const mx = s.x + Math.cos(s.ang) * s.Lf * 0.6, my = s.y + Math.sin(s.ang) * s.Lf * 0.6;
+      ctx.fillStyle = `rgba(110,70,25,${0.45 + (70 - hp) / 120})`;
+      for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.ellipse(mx + k * 6 - 3, my + k * 3 - 1, 3 + (70 - hp) / 28, 2.6, s.ang, 0, PI2); ctx.fill(); }
+    }
+  }
+}
+const greenStem = p => mixc(mixc(LEAF_RGB[p.type] || LEAF_RGB.sprout, [150, 190, 90], 0.3), [156, 128, 70], p.wilt);
+
+// ----- one builder per habit -----
+const BUILD = {
+  tree(p, P, T) {
+    const C = crownOf(p, P), { g, rx, ry, cx, cy } = C, bare = T.drop && S.seasonIdx === 3, bloom = S.seasonIdx === 0 && (p.type === 'cherry' || p.type === 'apple' || p.type === 'jacaranda') && p.stemH >= 90;
+    const bark = mixc(C.T.bark, [120, 100, 74], p.wilt), w = 4 + C.T.w * (0.25 + 0.75 * g);
+    const forkY = SURF - p.stemH * C.T.fork, forkX = lerp(p.x, P.tx, C.T.fork);
+    const n = Math.round(7 + (C.T.clumps - 7) * g), spots = [];
+    for (let i = 0; i < n; i++) {                                    // clumps fill the crown, outer ones ringing it
+      const outer = i < n * 0.6, a = outer ? i / (n * 0.6) * PI2 + 0.3 : i * 2.39996, d = outer ? 0.72 : 0.36 * hsh(i, p.type.length);
+      const wob = 0.86 + hsh(i, 8) * 0.28;
+      spots.push([cx + Math.cos(a) * rx * d * wob + breeze(p, i, 14) * ry / 60, cy + Math.sin(a) * ry * d * wob, Math.max(13, Math.min(rx, ry) * (outer ? 0.56 : 0.68) * (0.85 + hsh(i, 5) * 0.3))]);
+    }
+    spots.sort((a, b) => a[1] - b[1]);
+    const thin = p.type === 'gum' || p.type === 'jacaranda';
+    const mass = (k, shade) => {
+      const [x, y, r] = spots[k];
+      if (bloom) blossomClump(p, x, y, r, k, shade);
+      else clump(p.type, x, y, r * (thin ? 1.02 : 1.1), p.wilt, shade, (hsh(k, 2) - 0.5) * 0.8);
+    };
+    if (!bare) for (let k = 0; k < spots.length; k += 2) mass(k, -0.24);   // the far side of the crown
+    // trunk, roots flaring into the soil, then limbs reaching into the leaves
+    for (const s of [-1, 1]) limbPath(p.x + s * w * 1.05, SURF + 1, p.x + s * w * 0.4, SURF - 2, p.x + s * w * 0.22, SURF - w * 1.5, w * 0.2, w * 0.5, bark);
+    limbPath(p.x, SURF, p.x, (SURF + forkY) / 2, forkX, forkY, w, w * 0.72, bark);
+    const limbs = [[-0.74, 0.02], [0.76, -0.04], [-0.4, -0.5], [0.42, -0.46], [0.02, -0.72]];
+    limbs.forEach(([dx, dy], i) => {
+      const ex = cx + dx * rx, ey = cy + dy * ry, mx = lerp(forkX, ex, 0.3), my = lerp(forkY, ey, 0.72);
+      limbPath(forkX, forkY + 3, mx, my, ex, ey, w * (i === 4 ? 0.6 : 0.5), 1.4, bark);
+      limbPath(mx, lerp(forkY, my, 0.8), lerp(mx, ex, 0.4) + dx * 10, lerp(my, ey, 0.2), ex + dx * rx * 0.2, ey + ry * 0.3 * (i < 2 ? 1 : -0.4), w * 0.24, 0.8, bark);
+      if (bare) for (let k = 0; k < 4; k++) { const q = caneAt({ x0: forkX, y0: forkY, mx, my, x1: ex, y1: ey }, 0.45 + k * 0.17), s = k % 2 ? 1 : -1; limbPath(q.x, q.y, q.x + s * rx * 0.1, q.y - ry * 0.1, q.x + s * rx * 0.2 + dx * 8, q.y - ry * (0.14 + hsh(i, k) * 0.2), 2, 0.6, bark); }
+    });
+    if (p.type === 'cherry') { ctx.strokeStyle = 'rgba(245,215,200,.5)'; ctx.lineWidth = 1.1; for (let i = 0; i < 9; i++) { const y = lerp(SURF - 4, forkY, i / 9), x = lerp(p.x, forkX, i / 9) + (hsh(i, 1) - 0.5) * w * 0.4; ctx.beginPath(); ctx.moveTo(x - w * 0.18, y); ctx.lineTo(x + w * 0.18, y - 0.6); ctx.stroke(); } }
+    if (p.type === 'gum') for (let i = 0; i < 7; i++) { const u = i / 7 + 0.04, x = lerp(p.x, forkX, u) + (hsh(i, 3) - 0.5) * w * 0.45, y = lerp(SURF, forkY, u); ctx.fillStyle = i % 2 ? 'rgba(148,120,96,.75)' : 'rgba(182,170,142,.85)'; ctx.beginPath(); ctx.ellipse(x, y, w * 0.2, 5 + hsh(i, 6) * 8, 0.1, 0, PI2); ctx.fill(); }
+    if (p.type === 'oak' || p.type === 'mango') { ctx.strokeStyle = rgbs(lift(bark, -0.4), 0.7); ctx.lineWidth = 1; for (let i = 0; i < 12; i++) { const u = hsh(i, 2), x = lerp(p.x, forkX, u) + (hsh(i, 4) - 0.5) * w * 0.7, y = lerp(SURF - 3, forkY, u); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 1, y - 7); ctx.stroke(); } }
+    gameLeaves(p, P);
+    if (!bare) for (let k = 1; k < spots.length; k += 2) mass(k, spots[k][1] < cy ? 0.06 : -0.06);
+    if (!bare && !(bloom && p.type !== 'jacaranda')) {             // whole leaves round the rim, big enough to know the tree by
+      const L = { maple: 25, oak: 24, mango: 28, gum: 27, jacaranda: 30, cherry: 17, apple: 17, lemon: 17 }[p.type] * (0.6 + 0.4 * g), N = Math.round(14 + 14 * g);
+      for (let i = 0; i < N; i++) {
+        const a = i / N * PI2 + 0.11, d = 0.86 + hsh(i, 21) * 0.24, x = cx + Math.cos(a) * rx * d, y = cy + Math.sin(a) * ry * d;
+        const hangs = p.type === 'gum' || p.type === 'mango';
+        leafAt(p.type, x, y, (hangs ? DOWN + Math.cos(a) * 0.7 : a + (hsh(i, 22) - 0.5) * 0.9) + breeze(p, i, 0.1), L * (0.82 + hsh(i, 23) * 0.36), p.wilt, Math.cos(a) < 0);
+      }
+    }
+    if (p.type === 'jacaranda' && bloom) for (let i = 0; i < 26; i++) ball(p.x + (hsh(i, 11) - 0.5) * rx * 1.7, SURF - 2 - hsh(i, 12) * 3, 2.2, [150, 120, 225], 1.4);
+    treeFruit(p, C);
+  },
+  conifer(p, P, T) {
+    const C = coniferOf(p, P), { g, red, top, base, half } = C;
+    const bark = mixc(red ? [152, 70, 42] : [120, 82, 60], [120, 100, 74], p.wilt), w = 4 + (red ? 24 : 15) * (0.2 + 0.8 * g);
+    const tiers = Math.round(6 + 7 * g);
+    const spray = (i, front) => {
+      const u = (i + 0.6) / tiers, y = lerp(top, base, u), x = lerp(P.tx, p.x, u), len = half * (0.2 + 0.9 * u) * (0.85 + hsh(i, front ? 3 : 4) * 0.3);
+      for (const s of [-1, 1]) {
+        const ang = (s < 0 ? Math.PI : 0) + s * (red ? 0.28 : -0.06) * (front ? 1 : 0.5) + breeze(p, i + s, 0.04);
+        if (front) {
+          limbPath(x, y, x + s * len * 0.4, y - 2, x + s * len * 0.85, y + (red ? len * 0.2 : -len * 0.04), 3.2, 1, bark);
+          if (red) { stamp(leafImg('redwood', 'green', wiltStep(p.wilt)), x + s * 2, y, ang, len * 1.2, s < 0); stamp(leafImg('redwood', 'green', wiltStep(p.wilt)), x + s * len * 0.25, y + 4, ang + s * 0.35, len * 0.8, s < 0); }
+          else for (const [at, a, l] of [[0.15, -0.35, 0.62], [0.42, 0.25, 0.66], [0.62, -0.2, 0.7]]) stamp(leafImg('pine', 'green', wiltStep(p.wilt)), x + s * len * at, y + at * 3, ang + s * a, len * l + 8, s < 0);
+        } else stamp(leafImg(p.type, 'green', Math.min(2, wiltStep(p.wilt) + 1)), x, y - 5, ang - s * 0.5, len * 0.95, s < 0);
+      }
+    };
+    for (let i = 0; i < tiers; i++) spray(i, false);
+    // trunk
+    for (const s of [-1, 1]) limbPath(p.x + s * w * (red ? 1.05 : 0.8), SURF + 1, p.x + s * w * 0.35, SURF - 4, p.x + s * w * 0.2, SURF - w * (red ? 2.2 : 1.2), w * 0.24, w * 0.5, bark);
+    limbPath(p.x, SURF, P.cx, P.cy, lerp(P.tx, p.x, 0.04), top + 14, w, 2, bark);
+    ctx.strokeStyle = rgbs(lift(bark, -0.45), 0.75); ctx.lineWidth = 1.1;
+    for (let i = 0; i < 24; i++) { const u = hsh(i, 6) * 0.45, x = lerp(p.x, P.cx, u) + (hsh(i, 7) - 0.5) * w * 0.75 * (1 - u), y = SURF - 4 - u * p.stemH; ctx.beginPath(); ctx.moveTo(x, y); if (red) { ctx.lineTo(x + 0.5, y - 12 - hsh(i, 8) * 12); } else { ctx.lineTo(x + 3, y - 3); ctx.lineTo(x + 1, y - 7); } ctx.stroke(); }
+    for (let i = tiers - 1; i >= 0; i--) spray(i, true);
+    for (const [dy, a, l] of [[2, -DOWN, 20], [10, -DOWN - 0.7, 18], [10, -DOWN + 0.7, 18]]) stamp(leafImg(p.type, 'green', wiltStep(p.wilt)), lerp(P.tx, p.x, 0.05), top + 14 + dy, a, l * (0.6 + 0.4 * g));
+    gameLeaves(p, P);
+    const cones = p.type === 'pine' ? Math.min(7, p.fruitCount * 2 + (g > 0.55 ? 2 : 0)) : 0;
+    for (let i = 0; i < cones; i++) pineCone(P.tx + (i % 2 ? 1 : -1) * half * (0.18 + hsh(i, 2) * 0.45), lerp(top, base, 0.35 + 0.55 * hsh(i, 3)) + 6, 9);
+  },
+  palm(p, P, T) {
+    const g = growth(p), w = 6 + 9 * g, bark = mixc([150, 122, 90], [120, 100, 74], p.wilt), R = 46 + 46 * g;
+    const frond = leafImg('palm', 'green', wiltStep(p.wilt)), old = leafImg('palm', 'green', 2);
+    const fan = list => list.forEach(([a, k, img], i) => stamp(img || frond, P.tx, P.ty, a + breeze(p, i, 0.07) + (Math.cos(a) >= 0 ? 1 : -1) * p.wilt * 0.6, R * k, Math.cos(a) < 0));
+    fan([[Math.PI - 0.55, 0.82, old], [0.55, 0.82, old], [-DOWN - 0.5, 0.8], [-DOWN + 0.45, 0.78]]);
+    limbPath(p.x, SURF, P.cx - 10 * g, P.cy, P.tx, P.ty + 4, w * 1.5, w * 0.8, bark);
+    ctx.strokeStyle = rgbs(lift(bark, -0.4)); ctx.lineWidth = 1.6;
+    for (let u = 0.04; u < 0.96; u += 7 / Math.max(60, p.stemH)) { const q = caneAt({ x0: p.x, y0: SURF, mx: P.cx - 10 * g, my: P.cy, x1: P.tx, y1: P.ty + 4 }, u), h = lerp(w * 1.5, w * 0.8, u) / 2; ctx.beginPath(); ctx.moveTo(q.x - h, q.y - 1); ctx.quadraticCurveTo(q.x, q.y + 3.5, q.x + h, q.y - 1); ctx.stroke(); }
+    fan([[Math.PI - 0.05, 1], [0.05, 1], [-Math.PI + 0.5, 1.05], [-0.5, 1.05], [-Math.PI + 1.05, 0.9], [-1.05, 0.9], [-DOWN - 0.1, 0.72]]);
+    if (g > 0.35) { const nuts = 3 + p.fruitCount * 2; for (let i = 0; i < nuts; i++) { const x = P.tx + ((i % 5) - 2) * 7, y = P.ty + 7 + (i % 2) * 7 + (i > 4 ? 5 : 0); ball(x, y, 6, i % 3 ? [122, 82, 38] : [138, 140, 52], 7); } }
+    gameLeaves(p, P, (s, i, flip) => stamp(leafImg('bamboo', 'green', wiltStep(p.wilt)), s.x, s.y, s.ang + (flip ? -0.5 : 0.5), s.Lf, flip));
+  },
+  boab(p, P, T) {
+    const g = growth(p), w = 8 + 34 * g, neck = SURF - p.stemH * 0.7, bare = S.seasonIdx === 3, bark = mixc([156, 136, 116], [128, 108, 86], p.wilt);
+    const tips = boabTips(p, P);
+    tips.forEach(([x, y], i) => {
+      limbPath(P.cx + (x - P.cx) * 0.08, neck + 6, lerp(P.cx, x, 0.3), lerp(neck, y, 0.9), x, y, 4 + 8 * g, 2.2, bark);
+      for (const s of [-1, 1]) limbPath(x, y, x + s * 7, y - 6, x + s * 13 + (i % 2) * 3, y - 11, 2.4, 0.8, bark);
+    });
+    const grad = ctx.createLinearGradient(p.x - w, 0, p.x + w, 0);
+    grad.addColorStop(0, rgbs(lift(bark, -0.3))); grad.addColorStop(0.32, rgbs(lift(bark, 0.38))); grad.addColorStop(0.62, rgbs(bark)); grad.addColorStop(1, rgbs(lift(bark, -0.5)));
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(p.x - w * 0.82, SURF + 1);
+    ctx.bezierCurveTo(p.x - w * 1.34, SURF - p.stemH * 0.28, p.x - w * 0.4, neck + 16, P.cx - 4 - 8 * g, neck);
+    ctx.lineTo(P.cx + 4 + 8 * g, neck);
+    ctx.bezierCurveTo(p.x + w * 0.4, neck + 16, p.x + w * 1.34, SURF - p.stemH * 0.28, p.x + w * 0.82, SURF + 1); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = rgbs(lift(bark, -0.35), 0.6); ctx.lineWidth = 1.1;
+    for (let i = 0; i < 9; i++) { const x = p.x + (i - 4) * w * 0.2, y = SURF - 6 - hsh(i, 3) * p.stemH * 0.25; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x * 0.6 + P.cx * 0.4, y - p.stemH * 0.16, lerp(x, P.cx, 0.55), y - p.stemH * 0.3); ctx.stroke(); }
+    if (!bare) tips.forEach(([x, y], i) => { for (let k = 0; k < 3 + Math.round(3 * g); k++) leafAt('boab', x + (hsh(i, k) - 0.5) * 22, y - 8 + (hsh(k, i) - 0.5) * 16, -DOWN + (hsh(i + 3, k) - 0.5) * 4, 15 + 9 * g, p.wilt); });
+    gameLeaves(p, P);
+    if (S.seasonIdx <= 1 && g > 0.4) for (let i = 0; i < 4; i++) { const [x, y] = tips[i]; corolla(x + 6, y - 4, 7, 5, [250, 246, 228], i, 0.45); ball(x + 6, y - 4, 2, [240, 196, 60]); }
+    for (let i = 0; i < p.fruitCount + (g > 0.5 ? 1 : 0); i++) { const [x, y] = tips[[0, 1, 5, 2][i % 4]]; hang(x, y, x, y + 17, [110, 90, 66]); ball(x, y + 25, 6, [126, 104, 58], 9); }
+  },
+  bamboo(p, P, T) {
+    const green = mixc([140, 184, 62], [168, 140, 76], p.wilt), culms = bambooCulms(p, P);
+    culms.forEach((c, n) => {
+      const segs = Math.max(2, Math.round((c.y0 - c.y1) / 26)), w = (n === 2 ? 10 : 8) * (0.7 + 0.3 * growth(p)), col = lift(green, n % 2 ? -0.14 : 0.04);
+      for (let k = 0; k < segs; k++) {
+        const a = caneAt(c, k / segs), m = caneAt(c, (k + 0.5) / segs), b = caneAt(c, (k + 0.92) / segs), tw = w * (1 - k / segs * 0.4);
+        limbPath(a.x, a.y, m.x, m.y, b.x, b.y, tw, tw * 0.95, col, 0.5);
+        ctx.strokeStyle = rgbs(lift(col, -0.4)); ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(a.x - tw * 0.62, a.y); ctx.lineTo(a.x + tw * 0.62, a.y - 0.5); ctx.stroke();
+        ctx.strokeStyle = rgbs(lift(col, 0.5)); ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(a.x - tw * 0.55, a.y - 2); ctx.lineTo(a.x + tw * 0.55, a.y - 2.5); ctx.stroke();
+        if (k > 0 && (k + n) % 2 === 0 || k === segs - 1) {
+          const s = (k + n) % 4 < 2 ? -1 : 1, ex = a.x + s * 16, ey = a.y - 12;
+          stemLine(a.x, a.y, a.x + s * 9, a.y - 4, ex, ey, 1.4, col);
+          for (let j = 0; j < 5; j++) leafAt('bamboo', ex - s * j * 2.5, ey + j, (s < 0 ? Math.PI : 0) + s * (-0.75 + j * 0.38) + breeze(p, j + k, 0.08), 24 + (j % 2) * 7, p.wilt, s < 0);
+        }
+      }
+      for (let j = -2; j <= 2; j++) leafAt('bamboo', c.x1, c.y1 + 4, -DOWN + j * 0.62 + breeze(p, j + n, 0.08), 27, p.wilt, j < 0);
+    });
+    gameLeaves(p, P);
+  },
+  cactus(p, P, T) {
+    const g = growth(p), w = 16 + 16 * g, green = mixc([72, 140, 86], [150, 140, 90], p.wilt);
+    const column = (x0, y0, mx, my, x1, y1, wd) => {
+      limbPath(x0, y0, mx, my, x1, y1, wd, wd * 0.94, green, 0.28);
+      ball(x1, y1, wd * 0.47, green);
+      for (const off of [-0.3, -0.05, 0.22]) {                      // ribs, each with its row of spines
+        const c = { x0: x0 + off * wd, y0, mx: mx + off * wd, my, x1: x1 + off * wd * 0.85, y1 };
+        ctx.strokeStyle = rgbs(lift(green, -0.3)); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(c.x0, c.y0); ctx.quadraticCurveTo(c.mx, c.my, c.x1, c.y1); ctx.stroke();
+        ctx.strokeStyle = rgbs(lift(green, 0.28)); ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(c.x0 + 2, c.y0); ctx.quadraticCurveTo(c.mx + 2, c.my, c.x1 + 2, c.y1); ctx.stroke();
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        ctx.strokeStyle = 'rgba(245,238,206,.95)'; ctx.lineWidth = 0.8;
+        for (let d = 8; d < len; d += 10) { const q = caneAt(c, d / len); ctx.beginPath(); for (const a of [-2.6, -1.8, -0.6, 0.2]) { ctx.moveTo(q.x, q.y); ctx.lineTo(q.x + Math.cos(a) * 4, q.y + Math.sin(a) * 4); } ctx.stroke(); }
+      }
+    };
+    const arms = [];
+    for (const [side, at, rise, need] of [[-1, 0.4, 0.34, 55], [1, 0.56, 0.28, 95]]) {
+      if (p.stemH < need) continue;
+      const q = bez(at, P, p.x), x = q.x + side * (w * 0.7 + 14 * g), y = q.y - p.stemH * rise;
+      column(q.x + side * w * 0.3, q.y, x + side * 3, q.y + 6, x, y, w * 0.62);
+      arms.push([x, y]);
+    }
+    column(p.x, SURF, P.cx, P.cy, P.tx, P.ty + w * 0.4, w);
+    gameLeaves(p, P, () => {});
+    const crowns = [[P.tx, P.ty - 2], ...arms.map(([x, y]) => [x, y - w * 0.28])];
+    if (g > 0.3) crowns.forEach(([x, y], i) => { corolla(x, y, 9 + 3 * g, 11, [255, 250, 236], i + 0.2, 0.34, false, 0.72); ball(x, y, 3.2, [242, 200, 62], 2.4); });
+    for (let i = 0; i < p.fruitCount; i++) { const [x, y] = crowns[i % crowns.length]; ball(x + (i % 2 ? 8 : -8), y + 7, 4.5, [218, 46, 92], 6); }
+  },
+  sunflower(p, P, T) {
+    const g = growth(p), col = greenStem(p), w = 4.5 + 5 * g;
+    stemLine(p.x, SURF, P.cx, P.cy, P.tx, P.ty, w, col);
+    ctx.strokeStyle = 'rgba(225,240,190,.55)'; ctx.lineWidth = 0.7;
+    for (let u = 0.05; u < 0.95; u += 0.045) { const q = bez(u, P, p.x); for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(q.x + s * w * 0.45, q.y); ctx.lineTo(q.x + s * (w * 0.5 + 2.6), q.y - 2); ctx.stroke(); } }
+    gameLeaves(p, P);
+    const open = p.stemH >= 90, R = 9 + 12 * g, tilt = 0.12 + p.wilt * 1.1, hx = P.tx + p.wilt * 10, hy = P.ty - 2 + p.wilt * 12;
+    if (!open) { for (let i = 0; i < 9; i++) leafAt('sunflower', hx, hy, -DOWN + (i - 4) * 0.42, 13 + (i % 2) * 4, p.wilt); ball(hx, hy - 2, 6, [118, 160, 56]); return; }
+    ctx.save(); ctx.translate(hx, hy - R * 0.2); ctx.rotate(tilt); ctx.scale(1, 0.92);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * PI2; stamp(leafImg('sunflower', 'green', wiltStep(p.wilt)), Math.cos(a) * R * 0.7, Math.sin(a) * R * 0.7, a, R * 0.95); }  // green bracts behind
+    const gold = mixc([255, 196, 24], [160, 110, 44], p.wilt);
+    corolla(0, 0, R * 2.15, 21, lift(gold, -0.12), 0.15, 0.17);
+    corolla(0, 0, R * 1.85, 21, gold, 0, 0.19);
+    const disc = ctx.createRadialGradient(-R * 0.25, -R * 0.3, 1, 0, 0, R * 1.02); disc.addColorStop(0, '#8a5a22'); disc.addColorStop(0.6, '#4c2c10'); disc.addColorStop(1, '#2a1707');
+    ctx.fillStyle = disc; ctx.beginPath(); ctx.arc(0, 0, R, 0, PI2); ctx.fill();
+    for (let i = 1; i < 90; i++) { const a = i * 2.39996, d = Math.sqrt(i / 90) * R * 0.92; ctx.fillStyle = d > R * 0.66 ? '#e2a52a' : i % 3 ? '#8b6130' : '#1d1004'; ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(0.8, R * 0.055), 0, PI2); ctx.fill(); }
+    ctx.restore();
+    for (let i = 0; i < p.fruitCount; i++) {                            // side heads ripening to seed
+      const q = bez(0.62 - i * 0.14, P, p.x), s = i % 2 ? 1 : -1, x = q.x + s * 24, y = q.y - 10;
+      stemLine(q.x, q.y, q.x + s * 14, q.y - 2, x, y, 2.6, col); corolla(x, y, 13, 13, [235, 176, 30], i, 0.22, false, 0.85); ball(x, y, 7, [92, 66, 30]);
+    }
+  },
+  tomato(p, P, T) {
+    const g = growth(p), col = greenStem(p), x = p.x;
+    const stake = SURF - Math.max(46, p.stemH * 0.98);
+    limbPath(x + 7, SURF + 2, x + 7, (SURF + stake) / 2, x + 8, stake, 5.5, 4.6, [172, 132, 82], 0.35);
+    stemLine(x, SURF, P.cx - 12, P.cy, P.tx, P.ty, 3.2 + 3 * g, col);
+    for (const u of [0.34, 0.66]) { const q = bez(u, P, x); ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.x - 3, q.y); ctx.quadraticCurveTo(x + 4, q.y - 4, x + 11, q.y - 1); ctx.stroke(); }
+    const branch = [[0.3, -1], [0.5, 1], [0.7, -1], [0.86, 1]];
+    for (const [u, s] of branch) {
+      if (p.stemH < 60 + u * 60) continue;
+      const q = bez(u, P, x), ex = q.x + s * (18 + 20 * g), ey = q.y - 8 - 6 * g;
+      stemLine(q.x, q.y, q.x + s * 13, q.y - 12, ex, ey, 2, col);
+      leafAt('tomato', ex, ey, (s < 0 ? Math.PI : 0) - s * 0.2 + breeze(p, u * 9), 24 + 12 * g, p.wilt, s < 0);
+    }
+    gameLeaves(p, P);
+    leafAt('tomato', P.tx, P.ty, -DOWN - 0.6, 22, p.wilt, true); leafAt('tomato', P.tx, P.ty, -DOWN + 0.6, 22, p.wilt);
+    if (p.stemH >= 70) for (const [u, s] of [[0.94, -1], [0.76, 1]]) {   // yellow flower trusses
+      const q = bez(u, P, x);
+      for (let k = 0; k < 3; k++) { const fx = q.x + s * (8 + k * 6), fy = q.y - 3 + k * 4; hang(q.x, q.y, fx, fy, col, 1.1); corolla(fx, fy + 1, 5.2, 6, [255, 218, 40], k, 0.24); ball(fx, fy + 1, 1.5, [224, 160, 30]); }
+    }
+    const trusses = [...Array(p.fruitCount)].map((_, i) => ({ i, ripe: true }));
+    if (g > 0.3 && p.fruitCount < 3) trusses.push({ i: p.fruitCount, ripe: false });
+    for (const { i, ripe } of trusses) {
+      const [u, s] = [[0.55, -1], [0.42, 1], [0.72, -1]][i % 3], q = bez(u, P, x);
+      const ox = q.x + s * 16, oy = q.y + 2;
+      stemLine(q.x, q.y, q.x + s * 10, q.y - 4, ox, oy, 1.8, col);
+      [[0, 9], [s * 10, 12], [s * 2, 21], [-s * 8, 17]].forEach(([dx, dy], k) => {
+        const tx = ox + dx, ty = oy + dy, r = ripe ? 7 - k * 0.5 : 4.6;
+        const skin = ripe ? (k === 3 ? [240, 128, 30] : [224, 42, 30]) : k < 2 ? [150, 184, 60] : [190, 182, 56];
+        hang(ox, oy, tx, ty - r * 0.7, col, 1.1); ball(tx, ty, r, skin, r * 0.94); glint(tx - r * 0.35, ty - r * 0.3, r * 0.24); starCap(tx, ty - r * 0.8, r * 0.85);
+      });
+    }
+  },
+  pumpkin(p, P, T) {
+    const g = growth(p), col = greenStem(p), spread = 30 + 55 * g, top = SURF - Math.max(40, p.stemH * 1.02);
+    for (const [bx, lean] of [[-26, 1], [26, -1], [3, 0]]) limbPath(p.x + bx, SURF + 2, p.x + bx * 0.55, (SURF + top) / 2, p.x + lean * 3, top, 4, 2.6, [176, 140, 90], 0.3);
+    for (const s of [-1, 1]) {                                          // runners across the ground
+      ctx.strokeStyle = rgbs(lift(col, -0.1)); ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(p.x, SURF - 4); ctx.bezierCurveTo(p.x + s * spread * 0.3, SURF - 18, p.x + s * spread * 0.7, SURF + 4, p.x + s * spread, SURF - 7); ctx.stroke();
+      curl(p.x + s * spread, SURF - 7, s, col);
+      for (let k = 0; k < 1 + Math.round(2 * g); k++) leafAt('pumpkin', p.x + s * spread * (0.3 + k * 0.3), SURF - 5, -DOWN + s * (0.5 - k * 0.3) + breeze(p, k + s), 22 + 10 * g, p.wilt, s < 0);
+    }
+    stemLine(p.x, SURF, P.cx + 14, P.cy, P.tx, P.ty, 3.6 + 2 * g, col);
+    for (let u = 0.22; u < 1; u += 0.24) { const q = bez(u, P, p.x); curl(q.x, q.y, u % 0.48 < 0.3 ? 1 : -1, col); }
+    gameLeaves(p, P);
+    leafAt('pumpkin', P.tx, P.ty, -DOWN - 0.3, 18 + 6 * g, p.wilt);
+    if (p.stemH >= 80) for (const [x, y, k] of [[P.tx + 5, P.ty - 8, 1], [p.x - spread * 0.55, SURF - 24, 0.8]]) {   // yellow trumpet flowers
+      stemLine(x, y + 12, x, y + 8, x, y + 2, 2.2, col);
+      ctx.fillStyle = '#e79a12'; ctx.beginPath(); ctx.moveTo(x - 3 * k, y + 5); ctx.quadraticCurveTo(x - 6 * k, y - 4, x - 11 * k, y - 10 * k); ctx.lineTo(x + 11 * k, y - 10 * k); ctx.quadraticCurveTo(x + 6 * k, y - 4, x + 3 * k, y + 5); ctx.fill();
+      corolla(x, y - 9 * k, 12 * k, 5, [255, 190, 28], -DOWN, 0.55, false, 0.5);
+    }
+    const n = p.fruitCount + (g > 0.3 && p.fruitCount < 3 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const ripe = i < p.fruitCount, s = i % 2 ? 1 : -1, x = p.x + s * (20 + (i > 1 ? 42 : 0) + 20 * g), r = ripe ? 14 + 5 * g : 7;
+      pumpkinFruit(x, SURF - r * 0.66, r, ripe ? [238, 128, 26] : [106, 150, 54]);
+    }
+  },
+  bean(p, P, T) {
+    const col = greenStem(p), top = SURF - Math.max(60, p.stemH + 14), x = p.x;
+    const wind = u => { const q = bez(u, P, x); return { x: q.x + Math.sin(u * p.stemH * 0.11) * 8, y: q.y, front: Math.cos(u * p.stemH * 0.11) > 0 }; };
+    const vine = front => { for (let u = 0; u < 1; u += 0.02) { const a = wind(u), b = wind(u + 0.02); if (a.front === front) stemLine(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2, b.x, b.y, 2.6, front ? col : lift(col, -0.3)); } };
+    vine(false);
+    limbPath(x, SURF + 2, P.cx, P.cy, P.tx, top, 6, 3.6, [164, 124, 78], 0.35);
+    vine(true);
+    gameLeaves(p, P);
+    for (let k = -1; k <= 1; k++) leafAt('bean', P.tx, P.ty, -DOWN + k * 0.8 + breeze(p, k), 17, p.wilt);
+    curl(P.tx, P.ty - 6, 1, col);
+    if (p.stemH >= 70) for (const u of [0.86, 0.62]) { const q = wind(u), s = u > 0.7 ? 1 : -1; for (let k = 0; k < 3; k++) { const fx = q.x + s * (9 + k * 5), fy = q.y - 5 + k * 5; hang(q.x, q.y, fx, fy, col); corolla(fx, fy + 2, 4.6, 3, [255, 236, 244], DOWN, 0.85); ball(fx, fy + 1, 1.6, [222, 120, 170]); } }
+    const pods = p.fruitCount * 2 + (p.stemH > 100 ? 2 : 0);
+    for (let i = 0; i < pods; i++) {
+      const u = 0.34 + (i * 0.23) % 0.5, q = wind(u), s = i % 2 ? 1 : -1, x0 = q.x + s * (7 + (i % 3) * 5), y0 = q.y + 3;
+      hang(q.x, q.y, x0, y0, col);
+      ctx.strokeStyle = '#3f7a26'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + s * 7, y0 + 16, x0 + s * 2, y0 + 30); ctx.stroke();
+      ctx.strokeStyle = '#7cbb3c'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = 'rgba(214,240,150,.8)'; for (let k = 1; k < 5; k++) { const c = caneAt({ x0, y0, mx: x0 + s * 7, my: y0 + 16, x1: x0 + s * 2, y1: y0 + 30 }, k / 5); ctx.beginPath(); ctx.arc(c.x - 0.6, c.y, 1.4, 0, PI2); ctx.fill(); }
+    }
+  },
+  sprout(p, P, T) {
+    const col = greenStem(p), g = growth(p);
+    stemLine(p.x, SURF, P.cx, P.cy, P.tx, P.ty, 3 + 3 * g, col);
+    for (const s of [-1, 1]) leafAt('basil', p.x, SURF - 13, (s < 0 ? Math.PI : 0) - s * 0.12 + s * p.wilt, 19, p.wilt, s < 0);   // the first two seed leaves
+    gameLeaves(p, P);
+    for (const s of [-1, 1]) leafAt('sprout', P.tx, P.ty + 2, -DOWN + s * 0.85 + breeze(p, s), 16, p.wilt, s < 0);
+    if (p.stemH >= 130) {
+      const R = 13 + 4 * g, fx = P.tx, fy = P.ty - 6;
+      starCap(fx, fy + 5, 9); corolla(fx, fy, R, 8, [255, 134, 172], S.t * 0.04, 0.42, true, 0.82); ball(fx, fy, R * 0.28, [250, 200, 46], R * 0.22);
+      for (let i = 0; i < 9; i++) ball(fx + Math.cos(i * 2.4) * R * 0.22, fy + Math.sin(i * 2.4) * R * 0.14, 1.1, [190, 120, 20]);
+    } else ball(P.tx, P.ty - 6, 4.5, [140, 184, 70], 7);
+    for (let i = 0; i < p.fruitCount; i++) { const q = bez(0.66 - i * 0.14, P, p.x), s = i % 2 ? 1 : -1, x = q.x + s * 13, y = q.y + 12; hang(q.x, q.y, x, y - 5, col); ball(x, y, 6, [236, 116, 40]); glint(x - 2, y - 2, 1.4); starCap(x, y - 5, 4.5); }
+  },
+  rose(p, P, T) {
+    const set = canes(p, P, 4, 48, 0.82), cane = mixc([74, 112, 52], [140, 112, 66], p.wilt);
+    set.forEach((c, i) => {
+      stemLine(c.x0, c.y0, c.mx, c.my, c.x1, c.y1, 3.6, i % 2 ? lift(cane, -0.12) : cane);
+      ctx.fillStyle = '#a8503a';
+      for (let k = 0; k < 6; k++) { const q = caneAt(c, 0.12 + k * 0.14), s = k % 2 ? 1 : -1; ctx.beginPath(); ctx.moveTo(q.x + s * 1.4, q.y - 2.6); ctx.lineTo(q.x + s * 6.4, q.y - 4.4); ctx.lineTo(q.x + s * 1.4, q.y + 1.6); ctx.fill(); }
+      for (let k = 0; k < 4; k++) { const q = caneAt(c, 0.24 + k * 0.19), s = (k + i) % 2 ? 1 : -1; leafAt('rose', q.x, q.y, (s < 0 ? Math.PI : 0) - s * (0.25 + 0.2 * (k % 2)) + breeze(p, k + i), 24 + 6 * growth(p), p.wilt, s < 0); }
+    });
+    gameLeaves(p, P);
+    set.forEach((c, i) => {
+      if (p.stemH < 70 + i * 12) return ball(c.x1, c.y1, 3.6, [96, 140, 56], 5.5);
+      roseBloom(c.x1, c.y1 - 3, (i === 2 ? 14 : 10.5) * (0.75 + 0.25 * growth(p)), mixc([214, 22, 62], [110, 46, 40], p.wilt), i);
+    });
+    for (let i = 0; i < p.fruitCount; i++) { const c = set[i % 4], q = caneAt(c, 0.7), s = i % 2 ? 1 : -1, x = q.x + s * 11, y = q.y + 8; hang(q.x, q.y, x, y - 5, cane); ball(x, y, 4.6, [218, 72, 30], 6); starCap(x, y + 6, 4, [96, 84, 40]); }
+  },
+  blueberry(p, P, T) {
+    const set = canes(p, P, 5, 52, 0.66), g = growth(p), bare = S.seasonIdx === 3, wood = [124, 82, 62];
+    const r = 18 + 14 * g;
+    if (!bare) set.forEach((c, i) => clump('blueberry', c.x1, c.y1 + r * 0.6, r * 1.1, p.wilt, -0.22, i));
+    set.forEach(c => { limbPath(c.x0, c.y0, c.mx, c.my, c.x1, c.y1, 5 + 3 * g, 1.2, wood); for (const s of [-1, 1]) { const q = caneAt(c, 0.6); limbPath(q.x, q.y, q.x + s * 9, q.y - 12, q.x + s * 17, q.y - 18, 2, 0.8, wood); } });
+    if (!bare) set.forEach((c, i) => { const q = caneAt(c, 0.52); clump('blueberry', q.x, q.y, r, p.wilt, -0.04, i * 2); clump('blueberry', c.x1, c.y1 + 3, r * 0.9, p.wilt, 0.1, i); });
+    gameLeaves(p, P);
+    const bunches = bare ? 0 : p.fruitCount * 3 + (g > 0.3 ? 3 : 0);
+    for (let i = 0; i < bunches; i++) {
+      const c = set[(i * 2) % 5], q = caneAt(c, 0.45 + 0.5 * hsh(i, 2)), x = q.x + (hsh(i, 3) - 0.5) * r * 1.3, y = q.y + (hsh(i, 4) - 0.3) * r;
+      for (const [dx, dy] of [[0, 0], [6.5, 1.5], [2.5, 6], [-4.5, 5]]) { const ripe = i < p.fruitCount * 3 || dy < 2; ball(x + dx, y + dy, 3.8, ripe ? [72, 96, 190] : [150, 178, 120]); if (ripe) { ctx.fillStyle = 'rgba(190,206,255,.5)'; ctx.beginPath(); ctx.arc(x + dx - 1, y + dy - 1, 1.5, 0, PI2); ctx.fill(); starCap(x + dx + 0.6, y + dy + 2.4, 2.1, [44, 52, 100]); } }
+    }
+  },
+  herb(p, P, T) {
+    const H = HERBS[p.type], mint = p.type === 'mint', set = canes(p, P, H.n, H.spread, 0.82), col = mint ? mixc([92, 116, 74], [150, 120, 70], p.wilt) : greenStem(p), g = growth(p);
+    set.forEach((c, i) => {
+      stemLine(c.x0, c.y0, c.mx, c.my, c.x1, c.y1, mint ? 2.4 : 3, col);
+      const pairs = 2 + Math.round(3 * g);
+      for (let k = 0; k < pairs; k++) {
+        const u = 0.22 + 0.7 * k / pairs, q = caneAt(c, u), len = H.len * (1.1 - u * 0.45) * (0.7 + 0.3 * g);
+        for (const s of [-1, 1]) leafAt(p.type, q.x, q.y, (s < 0 ? Math.PI : 0) - s * (mint ? 0.28 : 0.5) + breeze(p, i + k), len * (k % 2 ? 0.82 : 1), p.wilt, s < 0);
+      }
+      for (let j = -1; j <= 1; j++) leafAt(p.type, c.x1, c.y1 + 3, -DOWN + j * 0.75, H.len * 0.55, p.wilt, j < 0);
+    });
+    gameLeaves(p, P);
+    if (p.stemH >= 70) set.forEach((c, i) => {                       // flower spikes
+      if (i % 2) return;
+      stemLine(c.x1, c.y1, c.x1, c.y1 - 9, c.x1, c.y1 - 22, 1.6, col);
+      for (let k = 0; k < 5; k++) { const y = c.y1 - 5 - k * 4.4, w = 4.4 - k * 0.6; for (const s of [-1, 0, 1]) ball(c.x1 + s * w, y + Math.abs(s) * 1.4, mint ? 1.9 : 2.3, mint ? [196, 156, 226] : [252, 250, 240]); }
+    });
+  },
+  rosemary(p, P, T) {
+    const set = canes(p, P, 7, 36, 0.92), g = growth(p), img = leafImg('rosemary', 'green', wiltStep(p.wilt)), wood = [118, 96, 70];
+    set.forEach((c, i) => {
+      limbPath(c.x0, c.y0, c.mx, c.my, c.x1, c.y1, 4.5, 1.2, wood);
+      for (let k = 0; k < 7; k++) {
+        const u = 0.14 + k * 0.13, q = caneAt(c, u), next = caneAt(c, Math.min(1, u + 0.06)), a = Math.atan2(next.y - q.y, next.x - q.x);
+        for (const s of [-1, 1]) stamp(img, q.x, q.y, a + s * 0.55 + breeze(p, i + k, 0.04), 16 + 9 * g, s < 0);
+      }
+    });
+    gameLeaves(p, P);
+    if (p.stemH >= 70) for (let i = 0; i < 26; i++) { const c = set[i % 7], q = caneAt(c, 0.4 + 0.55 * hsh(i, 2)), x = q.x + (hsh(i, 3) - 0.5) * 16, y = q.y + (hsh(i, 4) - 0.5) * 10; corolla(x, y, 3.8, 5, [128, 156, 240], i, 0.5); ball(x, y, 1, [240, 240, 255]); }
+  },
+  lavender(p, P, T) {
+    const g = growth(p), H = Math.max(34, p.stemH * 0.95), stalk = mixc([128, 156, 112], [156, 130, 76], p.wilt), bloom = mixc([150, 106, 224], [118, 92, 100], p.wilt);
+    const mound = 20 + 26 * g, img = leafImg('lavender', 'green', wiltStep(p.wilt));
+    const tuft = (from, to, k) => { for (let i = from; i < to; i++) { const a = -Math.PI + 0.15 + hsh(i, 1) * (Math.PI - 0.3), x = p.x + (hsh(i, 2) - 0.5) * mound * 1.6, y = SURF - 3 - hsh(i, 3) * mound * 0.55; stamp(img, x, y, a + breeze(p, i, 0.04), mound * k * (0.7 + hsh(i, 4) * 0.5), i % 2); } };
+    tuft(0, 36, 0.8);
+    const n = 7 + Math.round(10 * g);
+    for (let i = 0; i < n; i++) {
+      const u = (i * 0.618) % 1 * 2 - 1, k = 0.66 + hsh(i, 5) * 0.34, x0 = p.x + u * mound * 0.4, ex = x0 + u * mound * 1.1 + (P.tx - p.x) * k + breeze(p, i, 40) * g, ey = SURF - H * k + Math.abs(u) * H * 0.08;
+      stemLine(x0, SURF - mound * 0.4, x0 + u * mound * 0.2, lerp(SURF, ey, 0.66), ex, ey, 1.4, stalk);
+      if (p.stemH < 60) continue;
+      const a = Math.atan2(ey - lerp(SURF, ey, 0.66), ex - (x0 + u * mound * 0.2)), c = Math.cos(a), s = Math.sin(a);
+      for (let w = 0; w < 7; w++) {                                    // whorls of tiny flowers
+        const d = w * 3.9, r = 3.2 - w * 0.25, fx = ex + c * d, fy = ey + s * d;
+        for (const side of [-1, 0, 1]) ball(fx - s * side * r * 1.05 - c * Math.abs(side), fy + c * side * r * 1.05 - s * Math.abs(side), r * 0.72, side ? lift(bloom, -0.1) : lift(bloom, 0.14), r, a + DOWN);
+      }
+    }
+    tuft(36, 56, 0.55);
+    gameLeaves(p, P);
+  },
+  trap(p, P, T) {
+    const g = growth(p), col = greenStem(p), close = S.cats.some(c => Math.abs(c.x - p.x) < 90);
+    stemLine(p.x, SURF - 4, P.cx, P.cy, P.tx, P.ty, 2.2 + 1.6 * g, mixc(col, [170, 120, 80], 0.2));
+    if (p.stemH >= 60) for (let i = 0; i < 6; i++) {                  // the tall flower stalk, held clear of the traps
+      const a = -DOWN + (i - 2.5) * 0.5, x = P.tx + Math.cos(a) * (12 + (i % 2) * 7), y = P.ty + Math.sin(a) * (10 + (i % 3) * 5) - 2;
+      hang(P.tx, P.ty, x, y, col, 1.3);
+      if (i < 4) { corolla(x, y, 7.5, 5, [252, 252, 244], i, 0.56); ball(x, y, 2, [186, 206, 90]); } else ball(x, y, 2.8, [164, 190, 96], 4.2);
+    } else ball(P.tx, P.ty - 3, 3, [164, 190, 96], 5);
+    gameLeaves(p, P, (s, i, flip) => snapTrap(s.x, s.y, s.ang, s.Lf, close ? 0.14 : 1, flip, p.wilt, i));
+  }
+};
+function curl(x, y, s, col) {
+  ctx.strokeStyle = rgbs(lift(col, 0.12)); ctx.lineWidth = 1.1; ctx.beginPath();
+  for (let i = 0; i <= 26; i++) { const t = i / 26, a = t * 11, r = 6 * (1 - t * 0.75); ctx.lineTo(x + s * (t * 18 + Math.sin(a) * r), y - t * 8 + (1 - Math.cos(a)) * r * 0.7); }
+  ctx.stroke();
+}
+function pumpkinFruit(x, y, r, c) {
+  for (const [dx, w] of [[-0.66, 0.46], [0.66, 0.46], [-0.36, 0.56], [0.36, 0.56], [0, 0.62]]) ball(x + dx * r, y, r * w, dx ? lift(c, -Math.abs(dx) * 0.18) : c, r * (0.78 - Math.abs(dx) * 0.1));
+  limbPath(x, y - r * 0.68, x, y - r, x + r * 0.22, y - r * 1.08, r * 0.24, r * 0.15, [112, 128, 52]);
+  glint(x - r * 0.3, y - r * 0.38, r * 0.14);
+}
+function pineCone(x, y, r) {
+  hang(x, y - r * 1.5, x, y - r * 0.8, [110, 80, 52], 1.6);
+  ball(x, y, r * 0.6, [96, 62, 34], r);
+  for (let row = 0; row < 5; row++) { const yy = y - r * 0.7 + row * r * 0.36, w = r * 0.55 * Math.sin((row + 1) / 6 * Math.PI) + r * 0.1; for (let k = -1; k <= 1; k++) { const xx = x + k * w * 0.62 + (row % 2) * 1.2; ctx.fillStyle = k < 0 ? '#c08a52' : '#a26e3c'; ctx.beginPath(); ctx.moveTo(xx - w * 0.34, yy - 1); ctx.quadraticCurveTo(xx, yy + r * 0.34, xx + w * 0.34, yy - 1); ctx.quadraticCurveTo(xx, yy + 1, xx - w * 0.34, yy - 1); ctx.fill(); } }
+}
+function roseBloom(x, y, r, c, seed) {
+  for (let i = 0; i < 5; i++) { const a = DOWN + (i - 2) * 0.55; blade(ctx, 'lance', x, y + r * 0.45, a, r * 0.95, r * 0.24, [58, 110, 54]); }
+  // rings of cupped petals closing in on a tight spiral heart
+  for (let ring = 0; ring < 4; ring++) {
+    const R = r * (1 - ring * 0.2), n = 6 - (ring > 1 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const a = seed + ring * 0.6 + i * PI2 / n, px = x + Math.cos(a) * R * 0.46, py = y + Math.sin(a) * R * 0.36 - ring * r * 0.1;
+      const q = ctx.createRadialGradient(x, y - ring * r * 0.1, R * 0.15, px, py, R * 0.75);
+      q.addColorStop(0, rgbs(lift(c, -0.45))); q.addColorStop(0.62, rgbs(lift(c, ring * 0.03))); q.addColorStop(1, rgbs(lift(c, 0.34)));
+      ctx.fillStyle = q; ctx.beginPath(); ctx.ellipse(px, py, R * 0.6, R * 0.46, a + DOWN, 0, PI2); ctx.fill();
+    }
+  }
+  ctx.strokeStyle = rgbs(lift(c, -0.5)); ctx.lineWidth = Math.max(0.8, r * 0.09); ctx.beginPath();
+  for (let i = 0; i <= 30; i++) { const a = i * 0.42 + seed, d = r * 0.3 * (i / 30); ctx.lineTo(x + Math.cos(a) * d, y - r * 0.34 + Math.sin(a) * d * 0.7); }
+  ctx.stroke();
+}
+// a Venus flytrap leaf: a flat winged stalk ending in two toothed jaws
+function snapTrap(x, y, ang, L, gape, flip, wilt, seed) {
+  const green = mixc([128, 178, 58], [150, 120, 66], wilt), red = mixc([214, 38, 50], [110, 60, 40], wilt), R = L * 0.24;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); if (flip) ctx.scale(1, -1);
+  blade(ctx, 'oval', 0, 0, 0, L * 0.68, L * 0.17, green);
+  ctx.translate(L * 0.66, 0);
+  for (const side of [1, -1]) {
+    ctx.save(); ctx.rotate(side * (0.12 + 0.66 * gape));
+    const lobe = () => { ctx.beginPath(); ctx.moveTo(-2, 0); ctx.bezierCurveTo(R * 0.1, side * -R * 1.35, R * 1.7, side * -R * 1.3, R * 1.75, 0); ctx.closePath(); };
+    ctx.save(); ctx.translate(0, side * -0.6); lobe(); ctx.fillStyle = rgbs(lift(green, side > 0 ? 0.1 : -0.15)); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.translate(R * 0.14, 0); ctx.scale(0.84, 0.76); lobe(); const q = ctx.createRadialGradient(R * 0.8, 0, 1, R * 0.8, 0, R * 1.2); q.addColorStop(0, rgbs(lift(red, -0.2))); q.addColorStop(0.7, rgbs(red)); q.addColorStop(1, rgbs(mixc(red, green, 0.6))); ctx.fillStyle = q; ctx.fill(); ctx.restore();
+    ctx.strokeStyle = rgbs(lift(green, 0.45)); ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.beginPath();
+    for (let i = 1; i <= 8; i++) {                                    // the eyelash teeth round the rim
+      const t = i / 9, u = 1 - t, px = 3 * u * u * t * R * 0.1 + 3 * u * t * t * R * 1.7 + t * t * t * R * 1.75 - 2 * u * u * u, py = side * (-3 * u * u * t * R * 1.35 - 3 * u * t * t * R * 1.3);
+      ctx.moveTo(px, py); ctx.lineTo(px + R * 0.22, py - side * R * 0.42);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(60,10,16,.8)'; ctx.lineWidth = 0.7; ctx.beginPath(); for (let k = 0; k < 3; k++) { const px = R * (0.55 + k * 0.32); ctx.moveTo(px, side * -R * 0.25); ctx.lineTo(px + 1, side * -R * 0.55); } ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+// blossom is its own kind of clump: hundreds of five-petalled flowers, or jacaranda's hanging bells
+function blossomImg(type, shade) {
+  const key = 'b' + type + shade;
+  return SPRITES[key] || (SPRITES[key] = sheetOf(160, 160, 1.4, g => {
+    const real = ctx; ctx = g;
+    const jac = type === 'jacaranda', base = jac ? [146, 112, 222] : type === 'cherry' ? [255, 170, 200] : [255, 232, 238];
+    if (type === 'apple') for (let i = 0; i < 26; i++) blade(g, 'ovate', 80 + (hsh(i, 1) - 0.5) * 100, 80 + (hsh(i, 2) - 0.5) * 100, hsh(i, 3) * 7, 26, 15, lift(LEAF_RGB.apple, shade));
+    const n = jac ? 190 : 120;
+    for (let i = 0; i < n; i++) {
+      const a = hsh(i, 4) * PI2, d = Math.sqrt(hsh(i, 5)) * 68, x = 80 + Math.cos(a) * d, y = 80 + Math.sin(a) * d * 0.9;
+      const lit = clamp((80 - y) / 130 + (i / n - 0.5) * 0.45 + shade * 0.8, -0.4, 0.45), c = lift(base, lit);
+      if (jac) {                                                    // drooping trumpet bells
+        g.save(); g.translate(x, y); g.rotate((hsh(i, 6) - 0.5) * 1.1);
+        const q = g.createLinearGradient(0, -6, 0, 8); q.addColorStop(0, rgbs(lift(c, -0.2))); q.addColorStop(1, rgbs(lift(c, 0.28)));
+        g.fillStyle = q; g.beginPath(); g.moveTo(-1.5, -6); g.quadraticCurveTo(-3, 2, -5.5, 6); g.quadraticCurveTo(0, 9.5, 5.5, 6); g.quadraticCurveTo(3, 2, 1.5, -6); g.fill(); g.restore();
+      } else {
+        corolla(x, y, 7.6 + hsh(i, 7) * 2.6, 5, c, hsh(i, 8) * 6, 0.66, true, 0.75 + hsh(i, 9) * 0.25);
+        ball(x, y, 1.8, type === 'cherry' ? [204, 52, 104] : [240, 196, 60]);
+      }
+    }
+    ctx = real;
+  }));
+}
+function blossomClump(p, x, y, r, k, shade) {
+  const img = blossomImg(p.type, shade > 0 ? 0.08 : shade < -0.15 ? -0.2 : -0.04);
+  ctx.save(); ctx.translate(x, y); ctx.rotate((hsh(k, 2) - 0.5) * 0.6); ctx.drawImage(img, -r * 1.14, -r * 1.14, r * 2.28, r * 2.28); ctx.restore();
+}
+function treeFruit(p, C) {
+  const { rx, ry, cx, cy, g } = C, n = p.fruitCount;
+  const where = (i, k) => [cx + (hsh(i + 1, 3 + k) - 0.5) * rx * 1.5 + k * 9, cy + ry * (0.15 + hsh(i + 2, 5) * 0.6)];
+  const groups = n * (p.type === 'mango' ? 2 : 3);
+  for (let i = 0; i < groups; i++) {
+    const [x, y] = where(i, 0);
+    if (p.type === 'cherry') {                                        // pairs of cherries on long stalks
+      for (const s of [-1, 1]) { hang(x, y - 10, x + s * 4.5, y + 4, [110, 140, 50], 1.1); ball(x + s * 4.5, y + 7, 4.2, [190, 12, 46]); glint(x + s * 4.5 - 1.4, y + 5.6, 1.2); }
+    } else if (p.type === 'apple') { hang(x, y - 10, x, y - 4, [96, 70, 40], 1.5); ball(x, y + 1, 7, [212, 40, 48], 6.6); ball(x + 2.4, y + 2, 3.4, [236, 150, 60]); ball(x + 1.6, y + 1.6, 3.6, [220, 60, 48]); glint(x - 2.4, y - 2, 1.7); }
+    else if (p.type === 'lemon') { hang(x, y - 9, x, y - 4, [90, 130, 50], 1.3); ball(x, y + 2, 5.6, [255, 218, 34], 8, 0.2); ball(x - 1.6, y + 9.6, 1.7, [236, 196, 30]); glint(x - 2, y - 1, 1.5); }
+    else if (p.type === 'mango') { hang(x, y - 20, x, y, [120, 134, 60], 1.4); ball(x, y + 9, 7.4, [244, 164, 30], 10.6, 0.35); ball(x - 2, y + 6, 4.6, [226, 82, 40], 6, 0.35); glint(x - 3, y + 3, 1.8); }
+    else if (p.type === 'oak') { for (const s of [-1, 1]) { hang(x, y - 9, x + s * 4, y, [110, 104, 56], 1.2); ball(x + s * 4, y + 5, 3.4, [190, 138, 52], 5); ball(x + s * 4, y + 1.4, 3.9, [112, 84, 44], 2.6); } }
+    else if (p.type === 'maple') { for (const s of [-1, 1]) blade(ctx, 'oval', x, y, DOWN + s * 0.75, 13, 5, [206, 152, 80]); ball(x, y, 2.4, [160, 110, 56]); }
+    else { hang(x, y - 10, x, y - 2, [96, 70, 40], 1.4); ball(x, y + 2, 5.4, hexRgb(TYPES[p.type].fc || '#c8402a')); }
+  }
+}
 function drawPlant(p) {
   if (!p.dead && !p.icon && p.wilt > 0.45) for (let i = 0; i < 3; i++) {     // thirsty: leaves start to drop
     const k = (S.t * 0.35 + i / 3 + p.x * 0.001) % 1;
@@ -3127,111 +3865,13 @@ function drawPlant(p) {
   }
   const P = plantGeom(p);
   const T = TYPES[p.type];
-  const wilt = p.wilt;
-  const stemCol = p.dead ? '#6b5a3a' : T.form === 'bamboo' || T.form === 'cactus' ? css(mixc(T.form === 'cactus' ? [62, 150, 88] : [150, 190, 70], [150, 130, 80], wilt)) : T.tree ? css(mixc(T.trunk || [132, 96, 62], [150, 130, 80], wilt)) : css(mixc([95, 169, 68], [150, 130, 80], wilt));
-  const thick = T.tree ? p.stemH / (T.fat || 16) : 0;
-  const autumn = T.drop && S.seasonIdx === 2, bare = T.drop && S.seasonIdx === 3;
-  let [hue, ll, lw] = T.leaf;
-  if (autumn) hue = p.type === 'maple' ? 12 : 40;
-  if (bare) { hue = 30; ll *= 0.5; }
-  // a broad crown for trees, a wide low mound for shrubs and herbs
-  if (!p.dead && (T.tree || T.bush) && !T.form && p.stemH >= 50) {
-    const g = Math.min(1, (p.stemH - 40) / 150);
-    const cx = T.tree ? P.tx : p.x, cy = T.tree ? P.ty + 18 : SURF - 16 - 22 * g;
-    const R = T.tree ? 24 + 30 * g : 18 + 20 * g;
-    const spots = T.tree
-      ? (p.type === 'gum' ? [[-0.9, 0.5, .55], [0.8, -0.1, .6], [-0.2, -0.6, .65], [0.5, 0.9, .5]]
-        : [[0, -0.35, 1], [-0.85, 0.25, .75], [0.85, 0.25, .75], [-0.35, 0.6, .7], [0.4, 0.6, .7]])
-      : [[0, -0.3, .9], [-1.1, 0.25, .75], [1.1, 0.25, .75], [-0.5, 0.45, .8], [0.55, 0.45, .8]];
-    if (bare) {                       // winter: bare branches
-      ctx.strokeStyle = '#5a4230'; ctx.lineWidth = 4;
-      for (const [ox, oy] of spots) { ctx.beginPath(); ctx.moveTo(cx, cy + R * 0.5); ctx.quadraticCurveTo(cx + ox * R * 0.4, cy, cx + ox * R, cy + oy * R - 6); ctx.stroke(); }
-    } else {
-      const sat = autumn ? 70 : 45;
-      const bloom = T.crown && S.seasonIdx === 0 ? T.crown : null;
-      for (let k = 0; k < 2; k++) {
-        ctx.fillStyle = bloom ? `hsl(${bloom[0]},${bloom[1]}%,${bloom[2] - (k ? 0 : 16)}%)` : `hsl(${hue},${sat}%,${k ? 36 : 25}%)`;
-        for (const [ox, oy, rr] of spots) { ctx.beginPath(); ctx.arc(cx + ox * R - k * 3, cy + oy * R - k * 4, R * rr * (k ? 0.72 : 1), 0, 7); ctx.fill(); }
-      }
-    }
+  if (p.dead) {
+    stemLine(p.x, SURF, P.cx, P.cy, P.tx, P.ty, 5, [110, 90, 60]);
+    for (const s of [-1, 1]) { const q = bez(0.6, P, p.x); stemLine(q.x, q.y, q.x + s * 12, q.y - 6, q.x + s * 20, q.y + 4, 2, [110, 90, 60]); }
+    drawGraveMini(p); return;
   }
-  if (!p.dead && T.form === 'cone' && p.stemH >= 40) {
-    const g = Math.min(1, (p.stemH - 30) / 160);
-    const top = P.ty - 16 - T.tall * g, base = SURF - p.stemH * 0.28, half = 24 + 34 * g;
-    for (let i = 5; i >= 0; i--) {
-      const u = i / 6, y = lerp(top, base, u), h = (base - top) * 0.34, w = half * (0.34 + 0.66 * (i + 1) / 6), x = lerp(P.tx, p.x, u);
-      ctx.fillStyle = `hsl(${T.leaf[0]},42%,${i % 2 ? 24 : 29}%)`;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y + h); ctx.quadraticCurveTo(x, y + h * 0.7, x - w, y + h); ctx.closePath(); ctx.fill();
-    }
-  }
-  ctx.strokeStyle = T.tree ? '#4a3220' : '#2d5a1f'; ctx.lineWidth = 13 + thick;
-  ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
-  ctx.strokeStyle = stemCol; ctx.lineWidth = 7 + thick;
-  ctx.beginPath(); ctx.moveTo(p.x, SURF); ctx.quadraticCurveTo(P.cx, P.cy, P.tx, P.ty); ctx.stroke();
-  if (p.dead) { drawGraveMini(p); return; }
   ensureLeafHp(p);
-  drawForm(p, P, T, stemCol, bare);
-  for (let i = 0; i < p.leaves; i++) {
-    const g = leafGeom(p, i, P);
-    drawLeafShape(g.x, g.y, g.ang, g.Lf * ll, hue + (i % 3) * 5 - wilt * 12, S.light - wilt * 0.4, lw);
-    const hp = p.leafHp[i] !== undefined ? p.leafHp[i] : 100;
-    if (hp < 70) {
-      const mx = g.x + Math.cos(g.ang) * g.Lf * 0.6, my = g.y + Math.sin(g.ang) * g.Lf * 0.6;
-      ctx.fillStyle = `rgba(110,70,25,${0.35 + (70 - hp) / 120})`;
-      ctx.beginPath(); ctx.ellipse(mx, my, 4 + (70 - hp) / 30, 3, g.ang, 0, 7); ctx.fill();
-    }
-  }
-  // head by type
-  const fx = P.tx, fy = P.ty - 2;
-  if (T.head === 'sun' && p.stemH >= 90) {
-    for (let i = 0; i < 10; i++) {
-      const a = i / 10 * Math.PI * 2 + S.t * 0.15;
-      ctx.fillStyle = '#ffd34d';
-      ctx.beginPath(); ctx.ellipse(fx + Math.cos(a) * 13, fy + Math.sin(a) * 13, 6, 3.5, a, 0, 7); ctx.fill();
-    }
-    ctx.fillStyle = '#6b4220'; ctx.beginPath(); ctx.arc(fx, fy, 8, 0, 7); ctx.fill();
-  } else if (p.type === 'trap') {
-    const close = S.cats.some(c => Math.abs(c.x - p.x) < 90);
-    ctx.fillStyle = '#c8402a';
-    const open = close ? 0.2 : 0.7;
-    ctx.beginPath(); ctx.moveTo(fx - 10, fy); ctx.lineTo(fx, fy - 12 * open - 4); ctx.lineTo(fx + 10, fy); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(fx - 10, fy + 2); ctx.lineTo(fx, fy + 12 * open + 2); ctx.lineTo(fx + 10, fy + 2); ctx.closePath(); ctx.fill();
-  } else if (p.type === 'mint') {
-    for (let i = 0; i < 5; i++) drawLeafShape(fx, fy, -Math.PI / 2 + (i - 2) * 0.5, 18, 120, S.light);
-  } else if (p.type === 'bean') {
-    ctx.strokeStyle = '#7ab04a'; ctx.lineWidth = 2;
-    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(fx - 6 + i * 6, fy); ctx.lineTo(fx - 6 + i * 6, fy + 16); ctx.stroke(); }
-  } else if (T.head === 'blossom' && p.stemH >= (T.tree ? 100 : 130)) {
-    const spots = T.tree ? [[0, 0], [-22, 16], [24, 12]] : [[0, 0]];
-    for (const [ox, oy] of spots) {
-      for (let i = 0; i < 6; i++) {
-        const a = i / 6 * Math.PI * 2 + S.t * 0.2;
-        ctx.fillStyle = T.petal;
-        ctx.beginPath(); ctx.ellipse(fx + ox + Math.cos(a) * 7, fy + oy + Math.sin(a) * 7, 6, 4, a, 0, 7); ctx.fill();
-      }
-      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, 4, 0, 7); ctx.fill();
-    }
-  } else if (T.head === 'rose' && p.stemH >= 80) {
-    for (const [ox, oy] of [[0, 0], [-18, 24], [17, 34]]) {
-      for (let r = 10; r > 2; r -= 3) { ctx.fillStyle = r % 2 ? '#ff5d77' : '#c81e45'; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, r, 0, 7); ctx.fill(); }
-    }
-  } else if (T.head === 'spike' && p.stemH >= 70) {
-    ctx.fillStyle = T.petal;
-    for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(fx + (i % 2 ? 4 : -4), fy - i * 4, 3.5, 0, 7); ctx.fill(); }
-  } else if (T.head === 'puff' && p.stemH >= 110) {
-    ctx.fillStyle = '#f6e7a8';
-    for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(fx + Math.cos(i * 2.4) * (6 + i * 2), fy + 8 + Math.sin(i * 2.4) * 12, 3.5, 0, 7); ctx.fill(); }
-  } else {
-    ctx.fillStyle = '#7fc45a'; ctx.beginPath(); ctx.ellipse(P.tx, P.ty - 4, 6, 9, 0, 0, 7); ctx.fill();
-  }
-  // fruit hangs below the head
-  for (let i = 0; i < p.fruitCount; i++) {
-    const spread = T.tree || T.bush ? 26 : 10, base = T.bush ? SURF - 34 : fy + 14 + (T.tree ? 14 : 0);
-    const fxp = (T.bush ? p.x : fx) - spread + i * spread, fyp = base + (i % 2) * (T.tree || T.bush ? 14 : 4);
-    const fr = 5.5 * (T.big || 1);
-    ctx.fillStyle = T.fc || '#e8702a'; ctx.beginPath(); ctx.ellipse(fxp + (T.big ? (i - 1) * 8 : 0), fyp, p.type === 'lemon' ? fr * 1.3 : fr, fr, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(255,240,192,.9)'; ctx.beginPath(); ctx.arc(fxp + (T.big ? (i - 1) * 8 : 0) - 2, fyp - 2, 1.4, 0, 7); ctx.fill();
-  }
+  (BUILD[HABIT[p.type]] || BUILD.sprout)(p, P, T);
   if (p.icon) return;
   // label
   ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -3966,9 +4606,9 @@ const say = (msg, t = 2.5) => { S.space.msg = msg; S.space.msgT = t; };
 function addAlien(kind, x, y, extra) {
   const w = S.orbit.wave;
   const base = {
-    grunt: { r: 31, hp: 2 }, diver: { r: 28, hp: 2 }, tank: { r: 52, hp: 14 }, splitter: { r: 37, hp: 6 }, mini: { r: 21, hp: 1 }, sniper: { r: 35, hp: 6 }, boss: { r: 104, hp: 90 + w * 40 }
+    grunt: { r: 31, hp: 2 }, diver: { r: 28, hp: 2 }, tank: { r: 52, hp: 14 }, splitter: { r: 37, hp: 6 }, mini: { r: 21, hp: 1 }, sniper: { r: 35, hp: 6 }, boss: { r: 104, hp: 30 + w * 30 }
   }[kind];
-  const hp = kind === 'boss' ? base.hp : Math.round(base.hp * (1 + (w - 1) * 0.32));
+  const hp = kind === 'boss' ? base.hp : Math.round(base.hp * (1 + (w - 1) * 0.26));
   const a = Object.assign({ kind, x, y, x0: x, r: base.r, hp, max: hp, t: 0, ph: rnd(0, 6), hit: 0, boss: kind === 'boss', red: kind === 'diver', gun: rnd(1.5, 4) }, extra);
   S.space.aliens.push(a);
   return a;
@@ -3978,7 +4618,7 @@ function beginWave() {
   if (w % 4 === 0) { q.push({ at: 1.2, kind: 'boss', x: VW / 2 }); say('The MOTHERSHIP!', 3); for (let i = 0; i < 2 + w / 4; i++) q.push({ at: 6 + i * 4, kind: 'diver', x: rnd(90, VW - 90) }); }
   else {
     const rows = 2 + Math.min(3, Math.floor(w / 2)), per = 6 + Math.min(2, Math.floor(w / 3));
-    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) q.push({ at: 0.6 + r * 2.8 + i * 0.14, kind: 'grunt', x: VW * 0.11 + i * (VW * 0.78 / (per - 1)), dir: r % 2 ? -1 : 1, shield: w >= 3 && (i + r) % 3 === 0 ? 2 + Math.floor(w / 3) : 0 });
+    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) q.push({ at: 0.6 + r * 2.8 + i * 0.14, kind: 'grunt', x: VW * 0.11 + i * (VW * 0.78 / (per - 1)), dir: r % 2 ? -1 : 1, shield: w >= 3 && (i + r) % 4 === 0 ? 2 + Math.floor(w / 3) : 0 });
     for (let i = 0; i < Math.min(12, w * 2); i++) q.push({ at: 3 + i * 1.2, kind: 'diver', x: rnd(90, VW - 90) });
     if (w >= 2) for (let i = 0; i < Math.min(4, w - 1); i++) q.push({ at: 2.5 + i * 3.5, kind: 'sniper', x: i % 2 ? VW - 70 : 70, row: i });
     if (w >= 2) for (let i = 0; i < Math.min(5, w - 1); i++) q.push({ at: 4 + i * 2.6, kind: 'splitter', x: rnd(140, VW - 140) });
@@ -4153,7 +4793,7 @@ function updateSpace(dt) {
       if (!(a.charge > 0) && !(a.firing > 0)) { a.x = clamp(VW / 2 + Math.sin(a.t * 0.55 + a.ph) * (VW / 2 - 60), 50, VW - 50); if (a.gun <= 0 && a.y > home - 8) { a.charge = 0.01; a.lockX = Q.fog > 0 ? rnd(40, VW - 40) : Q.x; } }
       else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) { a.lockX = undefined; a.gun = rnd(2.2, 4) / pace; } }
       else { a.charge += ad / Math.max(0.75, 1.35 - O.wave * 0.05); if (a.charge >= 1) { a.charge = 0; a.firing = 0.42; a.stung = false; } }
-      if (a.firing > 0 && !a.stung) { const [x0, y0, x1, y1] = beamPath(a); if (Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(18); } }
+      if (a.firing > 0 && !a.stung) { const [x0, y0, x1, y1] = beamPath(a); if (Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(14); } }
     } else if (a.kind === 'tank') {
       a.y += (a.y < 150 ? 80 : 7) * ad; a.x = a.x0 + Math.sin(a.t * 0.8) * 110;
       if (a.gun <= 0 && a.y > 80) { a.gun = 2.4 / pace; for (const v of (O.wave >= 5 ? [-170, -85, 0, 85, 170] : [-120, 0, 120])) bomb(a.x, a.y + 44, v, 245 * pace); }
@@ -4165,9 +4805,9 @@ function updateSpace(dt) {
       a.y += (a.y < 160 ? 90 : 0) * ad; a.x = VW / 2 + Math.sin(a.t * 0.55) * Math.min(300, VW / 2 - 130);
       if (a.charge > 0) { a.charge += ad / 1.3; if (a.charge >= 1) { a.charge = 0; a.firing = 0.6; a.stung = false; } }
       else if (a.firing > 0) { a.firing -= ad; if (a.firing <= 0) a.beams = null; }
-      if (a.firing > 0 && !a.stung) for (const lockX of a.beams) { const [x0, y0, x1, y1] = beamPath({ x: a.x, y: a.y, r: a.r, boss: true, lockX }); if (!a.stung && Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(20); } }
+      if (a.firing > 0 && !a.stung) for (const lockX of a.beams) { const [x0, y0, x1, y1] = beamPath({ x: a.x, y: a.y, r: a.r, boss: true, lockX }); if (!a.stung && Math.abs(lerp(x0, x1, (PY - y0) / (y1 - y0)) - Q.x) < 30) { a.stung = true; hurt(16); } }
       if (a.gun <= 0 && a.y >= 150 && !(a.charge > 0) && !(a.firing > 0)) {
-        a.gun = a.hp < a.max / 2 ? 1.05 : 1.65; a.move = ((a.move || 0) + 1) % 4;
+        a.gun = (a.hp < a.max / 2 ? 1.05 : 1.65) * (O.wave <= 4 ? 1.3 : 1); a.move = ((a.move || 0) + 1) % 4;
         if (a.move === 0) for (const v of [-150, -75, 0, 75, 150]) { const dx = Q.x - a.x, dy = PY - a.y, d = Math.hypot(dx, dy); bomb(a.x, a.y + 70, dx / d * 285 + v, dy / d * 285); }
         else if (a.move === 1) for (let i = 0; i < 15; i++) bomb(a.x, a.y + 70, (i - 7) * 55, 185 + Math.abs(i - 7) * 4);
         else if (a.move === 2) for (const d of [-1, 1]) addAlien('mini', a.x + d * 80, a.y + 40, { vx: d * 140 });
@@ -4175,8 +4815,8 @@ function updateSpace(dt) {
       }
     }
     if (a.boss) continue;
-    if (Math.hypot(a.x - Q.x, a.y - PY) < a.r + 20) { a.dead = true; boom(a.x, a.y, a.r * 0.8); hurt(18); }
-    else if (a.y > VH + 30) { a.dead = true; hurt(10); }
+    if (Math.hypot(a.x - Q.x, a.y - PY) < a.r + 20) { a.dead = true; boom(a.x, a.y, a.r * 0.8); hurt(15); }
+    else if (a.y > VH + 30) { a.dead = true; hurt(8); }
   }
   // seeds
   for (const s of Q.shots) {
@@ -4198,7 +4838,7 @@ function updateSpace(dt) {
   for (const b of Q.bombs) {
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (leaves.some(([x, y]) => Math.hypot(x - b.x, y - b.y) < 26)) { b.dead = true; puff(b.x, b.y, '#9fe66a', 6, 140); }
-    else if (Math.hypot(b.x - Q.x, b.y - PY) < 29) { b.dead = true; puff(b.x, b.y, '#ff6a8a', 12); hurt(13); }
+    else if (Math.hypot(b.x - Q.x, b.y - PY) < 29) { b.dead = true; puff(b.x, b.y, '#ff6a8a', 12); hurt(11); }
   }
   Q.bombs = Q.bombs.filter(b => !b.dead && b.y < VH + 20 && b.x > -20 && b.x < VW + 20);
   // power-ups
@@ -4544,7 +5184,7 @@ function earthSprite() {
     g.save(); g.beginPath(); g.arc(0, 0, R, 0, 7); g.clip();
     const sea = g.createRadialGradient(-R * 0.3, -R * 0.75, R * 0.1, 0, 0, R * 1.15); sea.addColorStop(0, '#4fb4e8'); sea.addColorStop(0.45, '#1c6fc0'); sea.addColorStop(1, '#06224e');
     g.fillStyle = sea; g.fillRect(-R, -R, R * 2, R * 2);
-    const land = (cx, cy, rad, col, seed) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2, d = rad * (0.55 + grain(i % 28, seed) * 0.75); g.lineTo(cx + Math.cos(a) * d * 1.35, cy + Math.sin(a) * d * 0.8); } g.fill(); };
+    const land = (cx, cy, rad, col, seed) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2, d = rad * (0.9 + 0.2 * Math.sin(a * 2 + seed) + 0.14 * Math.sin(a * 3 + seed * 2.7) + 0.07 * Math.sin(a * 7 + seed * 1.3) + 0.035 * Math.sin(a * 17 + seed)); g.lineTo(cx + Math.cos(a) * d * 1.35, cy + Math.sin(a) * d * 0.8); } g.fill(); };
     [[-0.12, -0.86, 0.17], [0.42, -0.72, 0.13], [-0.55, -0.55, 0.2], [0.15, -0.45, 0.22], [0.66, -0.3, 0.17], [-0.2, 0.1, 0.3], [0.45, 0.4, 0.24]].forEach(([x, y, s], n) => {
       land(x * R, y * R, s * R, '#3f8a46', n + 60); land(x * R + 8, y * R + 4, s * R * 0.62, '#6f9a4a', n + 70); land(x * R - 6, y * R + 10, s * R * 0.3, '#a89258', n + 80);
     });
@@ -4739,17 +5379,12 @@ function drawSpace() {
   const tip = lerp(VH - 250, 140, clamp(t / 7, 0, 1));
   const xAt = u => cx + Math.sin(u * 9 + t) * 14 * u;
   const yAt = u => lerp(top + 4, tip, u);
-  ctx.strokeStyle = '#4f9a3a'; ctx.lineCap = 'round'; ctx.lineWidth = lerp(16, 8, z);
-  ctx.beginPath(); for (let u = 0; u <= 1.001; u += 0.04) ctx.lineTo(xAt(u), yAt(u)); ctx.stroke();
-  for (let i = 1; i < 10; i++) {
-    const u = i / 10, side = i % 2 ? 1 : -1;
-    ctx.fillStyle = i % 2 ? '#74c24f' : '#5fae40';
-    ctx.beginPath(); ctx.ellipse(xAt(u) + side * 20, yAt(u) - 6, 22 - i, 8 - i * 0.3, side * -0.4, 0, 7); ctx.fill();
-  }
-  const hx = xAt(1), hy = yAt(1), sun = S.space.type === 'sunflower';
-  ctx.fillStyle = sun ? '#ffd23f' : '#9fe66a';
-  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + t * 0.4; ctx.beginPath(); ctx.ellipse(hx + Math.cos(a) * 17, hy + Math.sin(a) * 17, 14, 7, a, 0, 7); ctx.fill(); }
-  ctx.fillStyle = sun ? '#6b4320' : '#fff6b0'; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, 7); ctx.fill();
+  const kind = TYPES[S.space.type] ? S.space.type : 'sprout';
+  const hero = S.space.hero || (S.space.hero = Object.assign(newPlant(0, kind), { stemH: 190, leaves: 10, hyd: 100, icon: true, fruitCount: TYPES[kind].fruit ? 2 : 0 }));
+  const grow = Math.min(1.5, (top + 4 - tip) / 200), base = tip + 200 * grow;
+  const trunk = TYPES[kind].tree ? (TYPES[kind].trunk || [120, 90, 64]) : [79, 154, 58];
+  if (base < top + 4) limbPath(xAt(0), top + 4, xAt(0.5) + 18, (top + base) / 2, cx, base + 2, lerp(22, 12, z), 9 * grow, trunk);
+  ctx.save(); ctx.translate(cx, base); ctx.scale(grow, grow); ctx.translate(0, -SURF); drawPlant(hero); ctx.restore();
   if (t > 6) {
     ctx.textAlign = 'center'; ctx.globalAlpha = clamp(t - 6, 0, 1);
     ctx.fillStyle = '#ffe9a8'; ctx.font = '800 34px system-ui, sans-serif'; ctx.fillText('Your plant reached space!', cx, 52, VW - 30);
@@ -4849,10 +5484,21 @@ function updateCamera(dt) {
     const f = S.possessed || S.tip;
     tx = f.x - VW / 2; ty = f.y - VH / 2;
   }
-  tx = clamp(tx, X0, WW - VW); ty = clamp(ty, 0, WH - VH);
+  tx = clamp(tx, X0, WW - VW); ty = clamp(ty, skyRoom(), WH - VH);
   const k = 1 - Math.pow(0.001, dt);
   S.cam.x = lerp(S.cam.x, tx, k); S.cam.y = lerp(S.cam.y, ty, k);
   S.zoom = lerp(S.zoom || zoomFor(), zoomFor(), 1 - Math.pow(0.02, dt));
+}
+
+function skyRoom() {
+  const fx = focusPoint().x;
+  let need = 0;
+  for (const p of S.plants) {
+    if (p.dead || Math.abs(p.x - fx) > 500) continue;
+    const h = HABIT[p.type], crown = h === 'conifer' ? 74 : h === 'palm' ? 66 : 34;
+    need = Math.min(need, SURF - p.stemH - crown - (TALL ? (S.boss ? 176 : 148) : 104));
+  }
+  return need;
 }
 
 // ---------- loop ----------
@@ -4880,7 +5526,10 @@ function portrait(canvas, fn) {
 function plantPortrait(canvas, type) {
   portrait(canvas, (w, h) => {
     const p = newPlant(0, type); p.stemH = TYPES[type].tree ? 175 : 135; p.leaves = 8; ensureLeafHp(p); p.hyd = 100; p.icon = true;
-    const k = h / (p.stemH + 75);
+    p.fruitCount = TYPES[type].fruit && type !== 'cherry' ? 2 : 0;
+    const wide = { tree: 190, conifer: 130, palm: 185, boab: 150, pumpkin: 175, trap: 120, herb: 110, lavender: 120, rose: 125, blueberry: 135, sunflower: 100, tomato: 110 }[HABIT[type]] || 100;
+    const tall = p.stemH + (HABIT[type] === 'conifer' ? 74 : HABIT[type] === 'palm' ? 66 : HABIT[type] === 'boab' ? 40 : 40);
+    const k = Math.min((h - 10) / tall, (w - 4) / wide);
     ctx.setTransform(k, 0, 0, k, w / 2, h - 5 - SURF * k);
     drawPlant(p);
   });
