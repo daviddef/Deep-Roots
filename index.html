@@ -215,6 +215,7 @@
       <button class="tile tool" data-a="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.600"/><circle cx="12" cy="12" r="1.600"/><circle cx="19" cy="12" r="1.600"/></svg><span>More</span></button>
     </div>
     <div id="extra">
+      <button class="pill" data-a="root" hidden>Switch root ⇄</button>
       <button class="pill" data-a="next" hidden>Next plant ›</button>
       <button class="pill" data-a="view" hidden>Back to space</button>
     </div>
@@ -340,10 +341,11 @@ const UPG = {
   claws:   { n: 'Helper training',  c: 110, max: 5,  d: 'Helpers hit harder' },
   thrift:  { n: 'Happy to help',   c: 80,  max: 3,  d: 'Helpers cost less to send' },
   swat:    { n: 'Heavy swat',      c: 50,  max: 5,  d: 'Your taps hit pests harder' },
-  spirit:  { n: 'Long steering', c: 60,  max: 5,  d: 'Steer a helper for longer' }
+  spirit:  { n: 'Long steering', c: 60,  max: 5,  d: 'Steer a helper for longer' },
+  split:   { n: 'Split roots',   c: 100000, max: 4, d: 'Another root from the stem base. Switch between them; the others grow by themselves' }
 };
 const lv = k => (S && S.up[k]) || 0;
-const upCost = k => Math.round(UPG[k].c * Math.pow(1.8, lv(k)) / 5) * 5;
+const upCost = k => S && S.mode === 'sandbox' ? 0 : Math.round(UPG[k].c * Math.pow(1.8, lv(k)) / 5) * 5;   // Sandbox is free
 const STICKERS = ['Trilobite', 'Ammonite', 'Snail shell', 'Ancient seed', 'Beetle in amber', 'Mole bone', 'Fern print', 'Worm cast', 'Dino tooth', 'Crystal geode'];
 const COST = { ladybug: 30, frog: 40, ant: 35, bird: 45, plant: 150 };
 const RANGE = { ladybug: 44, frog: 56, ant: 24, bird: 42 };
@@ -487,7 +489,7 @@ function fresh(o) {
     plants: [start], defs: [], cats: [], hoppers: [], aphids: [], grubs: [], moles: [], pods: [], treasures: [], orbs: [],
     rocks: [], caves: [], skels: [], worms: [], fx: [], msgs: [], trail: stubRoot(MID), cur: null, severed: [], termites: [], tTerm: 30, mtrail: [],
     tip: { x: MID, y: SURF + 40 }, lastFree: { x: MID, y: SURF + 40 }, stuckT: 0, tipNote: 0,
-    up: {}, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
+    up: {}, others: [], rootNo: 1, focus: null, map: false, cosmicOut: false, cosmicMiss: 0, orbit: null, space: null, spaceSeen: false, unlocked: Object.fromEntries(openTypes().map(k => [k, true])), sel: null, guard: null, possessed: null, possT: 0,
     swatCd: 0, tC: 2, aphT: 3, hopT: 8, tG: 3, tM: 6, tPod: 1.5, tTreas: 6, tOrb: 10,
     kills: 0, over: false, wave: 1, lastWave: 1, banner: null, viewT: 0,
     cam: { x: MID - VW / 2, y: SURF + 40 - VH / 2 }, paused: false, bossKills: 0, found: 0, pantryGot: 0, storm: newStorm(o.mode), minerals: [], boost: {}, mineralWait: {}
@@ -755,11 +757,90 @@ function severRoots(x, y) {
     // the tip was on the dead part: it goes back to the nearest living root
     if (bd > 12) { S.tip.x = best.x; S.tip.y = best.y; S.lastFree = { x: best.x, y: best.y }; drag = false; target = null; }
   }
+  for (const o of S.others) {
+    if (S.trail.includes(o.cur)) continue;
+    let best = S.trail[0], bd = Infinity;
+    for (const p of S.trail) { const d = Math.hypot(p.x - o.tip.x, p.y - o.tip.y); if (d < bd) { bd = d; best = p; } }
+    o.cur = best; o.tip = { x: best.x, y: best.y }; o.lastFree = { x: best.x, y: best.y };
+  }
   const lost = before - S.trail.length;
   S.rootHp -= Math.min(20, lost / 25);
   burst(x, y, '#c99a68', 22);
   note(x, y - 16, dead.length > 6 ? 'Root severed! Everything beyond it died' : 'Root bitten, but still connected');
   announce(dead.length > 6 ? 'A termite severed your roots!' : 'Bitten, but your roots found another way round');
+}
+// ---------- split roots: extra tips from the stem base ----------
+// the one you steer lives in S.tip and S.cur; the others wait here and creep on by themselves
+function sproutRoot() {
+  const home = S.atPlant && !S.atPlant.dead ? S.atPlant : (tallestPlant() || S.plants[0]);
+  const no = S.others.length + 2, side = no % 2 ? 1 : -1;
+  const ang = Math.PI / 2 - side * (0.95 - 0.3 * Math.floor((no - 2) / 2));      // fan out left and right
+  let cur = { x: home.x, y: SURF + 12, par: null };
+  S.trail.push(cur);
+  for (let i = 1; i <= 14; i++) {
+    const x = clamp(home.x + Math.cos(ang) * i * 5, X0 + 10, WW - 10), y = SURF + 12 + Math.sin(ang) * i * 5;
+    if (rockAt(x, y)) break;
+    cur = { x, y, par: cur }; S.trail.push(cur);
+  }
+  S.others.push({ no, tip: { x: cur.x, y: cur.y }, lastFree: { x: cur.x, y: cur.y }, cur, ang, lean: ang, t: rnd(0, 9) });
+  burst(cur.x, cur.y, '#ffe9b8', 20);
+  announce(`Root ${no} has sprouted! Tap Switch root to steer it`);
+}
+function takeOverRoot(i) {
+  const next = S.others[i];
+  if (!next || S.over) return;
+  S.others.splice(i, 1);
+  S.others.push({ no: S.rootNo, tip: S.tip, lastFree: S.lastFree, cur: S.cur, ang: Math.PI / 2, lean: Math.PI / 2 + (S.rootNo % 2 ? -0.5 : 0.5), t: rnd(0, 9) });
+  S.others.sort((a, b) => a.no - b.no);
+  S.rootNo = next.no; S.tip = { ...next.tip }; S.lastFree = { ...next.lastFree }; S.cur = next.cur;
+  S.possessed = null; S.viewT = 0; S.focus = null; drag = false; target = null; finger = null; S.stuckT = 0;
+  note(S.tip.x, S.tip.y - 30, 'Steering root ' + next.no);
+}
+function switchRoot() {                                 // round they go: 1, 2, 3 ...
+  if (!S || !S.others.length || S.over) return;
+  let i = S.others.findIndex(o => o.no > S.rootNo);
+  takeOverRoot(i < 0 ? 0 : i);
+  refreshBar();
+}
+function updateOtherRoots(dt) {
+  const speed = 13 * (1 + 0.15 * lv('speed'));
+  for (const o of S.others) {
+    o.t += dt;
+    // wander, drawn a little towards a nearby pod, and always settling back to its own direction
+    let want = o.lean + Math.sin(o.t * 0.37 + o.no * 2) * 0.8;
+    let near = null, bd = 130;
+    for (const q of S.pods) { const d = Math.hypot(q.x - o.tip.x, q.y - o.tip.y); if (d < bd) { bd = d; near = q; } }
+    if (near) want = Math.atan2(near.y - o.tip.y, near.x - o.tip.x);
+    o.ang += clamp(Math.atan2(Math.sin(want - o.ang), Math.cos(want - o.ang)), -1.4 * dt, 1.4 * dt);
+    let x = o.tip.x + Math.cos(o.ang) * speed * dt, y = o.tip.y + Math.sin(o.ang) * speed * dt;
+    const stuck = rockAt(x + Math.cos(o.ang) * 7, y + Math.sin(o.ang) * 7) || x < X0 + 14 || x > WW - 14 || y < SURF + 36 || y > WH - 60;
+    if (stuck) {                                        // feel a way round
+      o.ang += (o.no % 2 ? 1 : -1) * 4 * dt;
+      if (x < X0 + 14 || x > WW - 14) o.lean = Math.PI - o.lean;
+      if (y > WH - 60) o.lean = -0.2; else if (y < SURF + 36) o.lean = Math.PI / 2;
+      continue;
+    }
+    o.tip.x = x; o.tip.y = y; o.lastFree = { x, y };
+    if (Math.hypot(x - o.cur.x, y - o.cur.y) >= 4) { o.cur = { x, y, par: o.cur }; S.trail.push(o.cur); }
+    for (let i = S.pods.length - 1; i >= 0; i--) {
+      const q = S.pods[i];
+      if (Math.hypot(q.x - x, q.y - y) < 16 + 8 * lv('sense')) { const v = Math.round(q.v * (1 + 0.25 * lv('rich'))); S.nut += v; burst(q.x, q.y, '#ffc64d', 8); note(q.x, q.y - 8, '+' + v); S.pods.splice(i, 1); }
+    }
+  }
+}
+function drawOtherTips() {
+  ctx.textAlign = 'center';
+  for (const o of S.others) {
+    const { x, y } = o.tip;
+    ctx.fillStyle = 'rgba(20,10,4,.75)'; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#c99a68'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = '#ffe9b8'; ctx.font = '800 12px system-ui, sans-serif'; ctx.fillText(o.no, x, y + 4.5);
+  }
+  if (S.others.length) {
+    ctx.fillStyle = 'rgba(20,10,4,.8)'; ctx.beginPath(); ctx.arc(S.tip.x, S.tip.y - 22, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff1c8'; ctx.font = '800 12px system-ui, sans-serif'; ctx.fillText(S.rootNo, S.tip.x, S.tip.y - 17.5);
+  }
+  ctx.textAlign = 'left';
 }
 function pickRootTarget() {
   const bases = livePlants();
@@ -994,6 +1075,7 @@ function update(dt) {
   }
   if (Math.hypot(S.tip.x - S.cur.x, S.tip.y - S.cur.y) >= 4) { S.cur = { x: S.tip.x, y: S.tip.y, par: S.cur }; S.trail.push(S.cur); }
   S.tipNote += dt;
+  updateOtherRoots(dt);
 
   // ----- pods and treasure -----
   const sense = 12 * lv('sense');
@@ -3735,6 +3817,7 @@ function drawHUD() {
   for (const p of S.plants) { ctx.fillStyle = p.dead ? '#776' : '#b8f58a'; ctx.fillRect(ox + p.x * sx - 2, my + SURF * sy - 4, 4, 4); }
   ctx.fillStyle = '#ff6a50'; for (const m of S.termites) ctx.fillRect(ox + m.x * sx - 2, my + m.y * sy - 2, 4, 4);
   ctx.fillStyle = '#ffe9a8'; ctx.fillRect(ox + S.tip.x * sx - 1, my + S.tip.y * sy - 1, 3, 3);
+  ctx.fillStyle = '#8fe86a'; for (const o of S.others) ctx.fillRect(ox + o.tip.x * sx - 1, my + o.tip.y * sy - 1, 3, 3);
   ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1;
   ctx.strokeRect(ox + S.cam.x * sx, my + S.cam.y * sy, VW * sx, VH * sy);
   // arrows at the screen edge point to termites you can't see
@@ -3823,6 +3906,7 @@ function render() {
   if (S.hawk) drawHawk(S.hawk);
   for (const d of S.defs) { drawDef(d); drawStay(d); }
   for (const o of S.orbs) drawOrb(o);
+  drawOtherTips();
   drawTip();
   drawFx();
   drawStormWorld(false);
@@ -4615,7 +4699,7 @@ function start(mode, type) {
   refreshBar();
 }
 const UP_TABS = {
-  Roots: ['drill', 'speed', 'feeder', 'rich', 'luck', 'sense', 'tough', 'armour', 'water', 'sap'],
+  Roots: ['split', 'drill', 'speed', 'feeder', 'rich', 'luck', 'sense', 'tough', 'armour', 'water', 'sap'],
   Helpers: ['stamina', 'frogP', 'ladybugP', 'antP', 'birdP', 'claws', 'thrift', 'swat', 'spirit'],
   Garden: ['land', 'pods', 'sun', 'orchard', 'picker', 'wax', 'barrel']
 };
@@ -4702,6 +4786,8 @@ function upIcon(k) {
     thrift: ['iMead', C(28, 36, 21, 'url(#iGold)', 'stroke="#7a4c05" stroke-width="2"') + C(28, 36, 16, 'none', 'stroke="rgba(122,76,5,.45)" stroke-width="1.6"')
       + C(21, 31, 2.8, '#5b3a05') + C(35, 31, 2.8, '#5b3a05') + L('M19 40Q28 50 37 40', '#5b3a05', 3) + shine(19, 24, 6, 3)
       + P('M48 8C51 2 60 4 59 11C58 17 48 23 48 23C48 23 38 17 37 11C36 4 45 2 48 8Z', 'url(#iRed)', 'stroke="#560c06" stroke-width="1.2"')],
+    split: ['iGround', root('M32 4V20', 9) + root('M32 18C30 30 14 34 10 56', 6.5) + root('M32 18C34 32 30 44 33 60', 6.5) + root('M32 18C36 30 50 34 55 54', 6.5)
+      + [[10, 56], [33, 59], [55, 54]].map((a, i) => C(a[0], a[1] - 2, 8, 'url(#iGold)', 'stroke="#7a4c05" stroke-width="1.4"') + `<text x="${a[0]}" y="${a[1] + 1.5}" font-size="10" font-weight="800" text-anchor="middle" fill="#3a2602">${i + 1}</text>`).join('')],
     swat: ['iSky', `<g transform="rotate(-35 32 32)">${L('M32 34V62', 'url(#iWood)', 6)}${R(18, 4, 28, 32, 7, 'url(#iRed)', 'stroke="#560c06" stroke-width="1.6"')}${L('M25 9V31M32 9V31M39 9V31M22 14H42M22 21H42M22 28H42', 'rgba(255,230,220,.75)', 1.6)}</g>`
       + E(50, 48, 5.500, 4, '#151a14') + E(47, 43, 5, 2.800, '#d4f1ff', -35) + E(55, 44, 5, 2.800, '#d4f1ff', 35) + L('M10 50L4 54M14 56L11 62M8 42L2 43', '#ffe35a', 2.6)],
     spirit: ['iDusk', C(32, 32, 23, 'none', 'stroke="url(#iWood)" stroke-width="7"') + [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<g transform="rotate(${a} 32 32)">${L('M32 32V4', 'url(#iWood)', 3.4)}${C(32, 4, 3, 'url(#iGold)')}</g>`).join('')
@@ -4720,12 +4806,17 @@ function openPanel(kind) {
     const keep = panc.scrollTop;
     const rest = Object.keys(UPG).filter(k => !Object.values(UP_TABS).some(l => l.includes(k)));
     const keys = upTab === 'Garden' ? [...UP_TABS.Garden, ...rest] : UP_TABS[upTab];
-    panc.innerHTML = `<h2>Upgrades</h2><p>${fmt(S.nut)} nutrients to spend</p><div class="tabs">${Object.keys(UP_TABS).map(t => `<button data-tab="${t}" class="${t === upTab ? 'on' : ''}">${t}</button>`).join('')}</div>`
+    panc.innerHTML = `<h2>Upgrades</h2><p>${S.mode === 'sandbox' ? 'Sandbox: everything is free' : fmt(S.nut) + ' nutrients to spend'}</p>${S.mode === 'sandbox' && Object.keys(UPG).some(k => lv(k) < UPG[k].max) ? '<button class="btn" data-all>Give me everything</button>' : ''}<div class="tabs">${Object.keys(UP_TABS).map(t => `<button data-tab="${t}" class="${t === upTab ? 'on' : ''}">${t}</button>`).join('')}</div>`
       + `<div class="grid">${keys.map(k => {
         const u = UPG[k], l = lv(k), full = l >= u.max;
-        return `<button class="pick up${l ? ' owned' : ''}${full ? ' maxed' : ''}" data-up="${k}" ${full || S.nut < upCost(k) ? 'disabled' : ''}>${upIcon(k)}<strong>${u.n.replace('Power up: ', 'Stronger ')}</strong><span class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</span><small>${u.d}</small><span class="price">${full ? 'Maxed' : fmt(upCost(k))}</span></button>`;
+        return `<button class="pick up${l ? ' owned' : ''}${full ? ' maxed' : ''}" data-up="${k}" ${full || S.nut < upCost(k) ? 'disabled' : ''}>${upIcon(k)}<strong>${u.n.replace('Power up: ', 'Stronger ')}</strong><span class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</span><small>${u.d}</small><span class="price">${full ? 'Maxed' : upCost(k) ? fmt(upCost(k)) : 'Free'}</span></button>`;
       }).join('')}</div><button class="btn ghost" data-close>Close</button>`;
     panc.scrollTop = keep;
+    const all = panc.querySelector('[data-all]');
+    if (all) all.onclick = () => {
+      for (const k of Object.keys(UPG)) while (lv(k) < UPG[k].max) applyUpgrade(k);
+      announce('Every upgrade is yours'); openPanel('up');
+    };
     panc.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { upTab = b.dataset.tab; panc.scrollTop = 0; openPanel('up'); });
   } else if (kind === 'more') {
     panc.innerHTML = `<h2>Paused</h2><div class="menu"><button data-m="map">Map</button><button data-m="view">${S.orbit ? 'Back to space' : 'View plant'}</button><button data-m="album">Album</button><button data-m="sound">Alarm sound: ${soundOn ? 'on' : 'off'}</button><button data-m="menu">Main menu</button></div><h2>Soil minerals</h2><div class="minerals">${Object.entries(MINERALS).map(([k, M]) => `<div><i style="border-color:${M.col};color:${M.col}">${k}</i><span><b>${M.el}</b> from ${M.from}<br>${M.does}</span></div>`).join('')}</div><button class="btn" data-close>Back to the garden</button>`;
@@ -4753,14 +4844,19 @@ function openPanel(kind) {
   panc.querySelectorAll('[data-close]').forEach(b => b.onclick = closePanel);
 }
 function closePanel() { pan.classList.add('hide'); if (S && ov.classList.contains('hide')) S.paused = false; }
+function applyUpgrade(k) {
+  S.up[k] = lv(k) + 1;
+  if (k === 'land') growGarden();
+  if (k === 'split') sproutRoot();
+  if (k === 'tough') { S.rootMax = 100 + 50 * lv('tough'); }
+}
 function buyUpgrade(k, kind) {
   const u = UPG[k], cost = upCost(k);
   if (lv(k) >= u.max) return;
   if (S.nut < cost) { note(S.tip.x, S.tip.y - 20, `Need ${fmt(cost)} nutrients`); return; }
-  S.nut -= cost; S.up[k] = lv(k) + 1;
-  if (k === 'land') growGarden();
-  if (k === 'tough') { S.rootMax = 100 + 50 * lv('tough'); }
-  announce(`${u.n} level ${lv(k)}`);
+  S.nut -= cost;
+  applyUpgrade(k);
+  if (k !== 'split') announce(`${u.n} level ${lv(k)}`);
   openPanel(kind);
 }
 
@@ -4855,6 +4951,8 @@ cv.addEventListener('pointerdown', e => {
     const home = livePlants().sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
     if (home) { S.atPlant = home; lookAt({ x: home.x, y: SURF, who: 'surface' }); S.focus.stay = true; }
   }
+  const oi = !p.strip && !S.sel ? S.others.findIndex(o => Math.hypot(o.tip.x - p.x, o.tip.y - p.y) < 26) : -1;
+  if (oi >= 0) { takeOverRoot(oi); refreshBar(); return; }
   if (S.possessed) { if (guardAt(p.x, p.y, p.strip ? 60 : 40) === S.possessed) { S.possessed = null; return; } drag = true; target = p; return; }
   if (S.sel === 'water') { pouring = true; return; }
   if (S.sel && S.sel.startsWith('plant:')) { placePlant(S.sel.slice(6), p.x); return; }
@@ -4921,6 +5019,7 @@ document.querySelectorAll('#bar [data-a]').forEach(b => b.addEventListener('clic
   if (a === 'view') viewPlant();
   if (a === 'plant') { if (S.sel && S.sel.startsWith('plant:')) { S.sel = null; refreshBar(); } else if (!S.over) openPanel('plant'); }
   if (a === 'next') nextPlant();
+  if (a === 'root') switchRoot();
   if (a === 'up' || a === 'more') openPanel(a);
 }));
 pan.addEventListener('click', e => { if (e.target === pan) closePanel(); });
@@ -4943,6 +5042,9 @@ function refreshBar() {
   const pl = document.querySelector('#bar [data-a="plant"]');
   pl.classList.toggle('sel', !!planting); pl.classList.toggle('poor', !planting && S.nut < COST.plant);
   document.getElementById('plantLabel').textContent = planting ? 'Cancel' : 'Plant';
+  const rootBtn = document.querySelector('#bar [data-a="root"]');
+  rootBtn.hidden = !!S.space || !S.others.length;
+  rootBtn.textContent = `Switch root ⇄  ${S.rootNo} of ${S.others.length + 1}`;
   document.querySelector('#bar [data-a="next"]').hidden = !!S.space || livePlants().length < 2;
   document.querySelector('#bar [data-a="view"]').hidden = !S.orbit || !!S.space;
   document.getElementById('team').hidden = !!S.space;
@@ -4970,6 +5072,7 @@ addEventListener('keydown', e => {
   if (!S.over && !S.paused && !e.repeat && KEYMAP[e.key]) (KEYMAP[e.key] === 'water' ? toggleSel('water') : deploy(KEYMAP[e.key]));
   if (e.key === 'p' || e.key === 'P') togglePossess();
   if (e.key === 'v' || e.key === 'V') viewPlant();
+  if (e.key === 'r' || e.key === 'R') switchRoot();
   if (e.key === 'Escape') { S.sel = null; S.guard = null; if (S.possessed) S.possessed = null; refreshBar(); }
 });
 for (const [key, k] of Object.entries(KEYMAP)) document.querySelector(k === 'water' ? '#bar [data-k="water"]' : `[data-go="${k}"]`).dataset.key = key;
@@ -5058,7 +5161,7 @@ S = fresh({ mode: 'sandbox', type: 'sprout' });
 running = true; lastT = performance.now(); requestAnimationFrame(frame);
 helperPortraits();
 showMenu(false);
-window.__garden = { deploy, severRoots, spawnTermite, updateStorm, MINERALS, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
+window.__garden = { switchRoot, deploy, severRoots, spawnTermite, updateStorm, MINERALS, get S() { return S; }, start, showMenu, openPanel, feed, togglePossess, buyUpgrade, SEASONS, TYPES, plantGeom, layerAt, snapGuard };
 })();
 </script>
 </body>
