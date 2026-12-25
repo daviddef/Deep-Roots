@@ -131,6 +131,11 @@
   .card .btn.big { display: block; width: 100%; margin: 0 0 10px; font-size: 20px; padding: 14px; }
   .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .modes.saved { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin-bottom: 8px; }
+  .modes.wide { grid-template-columns: 1fr; margin-top: 6px; }
+  .card h3 { margin: 14px 0 6px; font-size: 14px; color: #ffe3a1; }
+  .picks { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 6px; }
+  .picks button { font: inherit; font-size: 13px; font-weight: 700; color: #f3efe2; background: rgba(255,255,255,.07); border: 1px solid #4f6443; border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+  .picks button.on { background: #ffd86b; border-color: #ffd86b; color: #1d2a1b; }
   .modes button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 0; line-height: 1.2; }
   .modes button, .menu button { font: inherit; font-size: 15px; font-weight: 700; color: #f3efe2; background: rgba(255,255,255,.07); border: 1px solid #4f6443; border-radius: 12px; padding: 11px 6px; cursor: pointer; }
   .modes small { display: block; font-weight: 400; font-size: 11px; line-height: 1.3; opacity: .75; margin-top: 4px; }
@@ -495,6 +500,7 @@ function fresh(o) {
   addSkel('stego', MID - 420, 1245);
   for (const [wx, wy] of [[-260, 130], [240, 210], [-620, 330], [560, 150], [90, 420], [-900, 190], [920, 360], [-80, 560]]) addWorm(s, MID + wx, SURF + wy);
   for (const [k, wx, wy] of [['K', 130, 120], ['Ca', -240, 190], ['Mg', 390, 260], ['Si', -450, 130], ['B', 60, 360]]) placeMineral(s, k, MID + wx, SURF + wy);
+  s.mazes = []; addCave(1);
   s.banner = { text: o.mode === 'sandbox' ? 'Sandbox: nothing can hurt your garden' : 'Spring: your root is slow. Buy Swift roots in Upgrades to dig faster', t: 4 };
   return s;
 }
@@ -525,7 +531,7 @@ function wet() { return S.trail.some(q => q.y > WT); }
 function spawnPod(anywhere) {
   for (let i = 0; i < 12; i++) {
     const x = rnd(X0 + 30, WW - 30), y = anywhere ? rnd(SURF + 40, WH - 30) : rnd(Math.max(SURF + 40, S.tip.y - 900), Math.min(WH - 30, S.tip.y + 900));
-    if (S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12)) continue;
+    if (S.rocks.some(r => Math.hypot(r.x - x, r.y - y) < r.r + 12) || (S.mazes && mazeAt(x, y, 30))) continue;
     S.pods.push({ x, y, ph: rand01() * 6, v: layerAt(y).pod });
     return;
   }
@@ -805,7 +811,7 @@ function updateOtherRoots(dt) {
     if (near) want = Math.atan2(near.y - o.tip.y, near.x - o.tip.x);
     o.ang += clamp(Math.atan2(Math.sin(want - o.ang), Math.cos(want - o.ang)), -1.4 * dt, 1.4 * dt);
     let x = o.tip.x + Math.cos(o.ang) * speed * dt, y = o.tip.y + Math.sin(o.ang) * speed * dt;
-    const stuck = rockAt(x + Math.cos(o.ang) * 7, y + Math.sin(o.ang) * 7) || x < X0 + 14 || x > WW - 14 || y < SURF + 36 || y > WH - 60;
+    const stuck = rockAt(x + Math.cos(o.ang) * 7, y + Math.sin(o.ang) * 7) || wallAt(x + Math.cos(o.ang) * 7, y + Math.sin(o.ang) * 7) || x < X0 + 14 || x > WW - 14 || y < SURF + 36 || y > WH - 60;
     if (stuck) {                                        // feel a way round
       o.ang += (o.no % 2 ? 1 : -1) * 4 * dt;
       if (x < X0 + 14 || x > WW - 14) o.lean = Math.PI - o.lean;
@@ -1037,6 +1043,7 @@ function update(dt) {
     const ex = target.x - S.tip.x, ey = target.y - S.tip.y, d = Math.hypot(ex, ey);
     if (d > 3) { const st = Math.min(d, sp * dt * 1.4); S.tip.x += ex / d * st; S.tip.y += ey / d * st; }
   }
+  mazeSweep({ x: prevX, y: prevY }, S.tip);
   for (let pass = 0; pass < 3; pass++) {
     S.tip.x = clamp(S.tip.x, X0 + 8, WW - 8);
     S.tip.y = clamp(S.tip.y, SURF + 12, WH - 8);
@@ -1068,6 +1075,7 @@ function update(dt) {
   if (Math.hypot(S.tip.x - S.cur.x, S.tip.y - S.cur.y) >= 4) { S.cur = { x: S.tip.x, y: S.tip.y, par: S.cur }; S.trail.push(S.cur); }
   S.tipNote += dt;
   updateOtherRoots(dt);
+  updateCaves(dt);
 
   // ----- pods and treasure -----
   const sense = 12 * lv('sense');
@@ -2923,6 +2931,408 @@ function drawWaterLabel() {
   ctx.fillStyle = '#e4f5ff'; ctx.fillText(text, x, WT - 15);
 
 }
+// ---------- the lost caves: walled mazes far below, with a hoard at the far end of each ----------
+const CELL = 62, WALL = 14, TIP_R = 6;
+const CAVES = [
+  { n: 'Limestone hollow', cols: 9,  rows: 8,  floor: ['#33271b', '#1a130c'], stone: ['#d9c6a6', '#8d775b', '#34281b'], glow: '255,200,110', gas: 0, beast: 0, hoard: 3000 },
+  { n: 'Crystal grotto',   cols: 12, rows: 10, floor: ['#182238', '#0b101e'], stone: ['#bccbf0', '#5d6c98', '#1a213a'], glow: '130,220,255', gas: 2, beast: 0, hoard: 12000 },
+  { n: 'Amber catacombs',  cols: 15, rows: 12, floor: ['#33200c', '#180e05'], stone: ['#ebbd7c', '#9c6c32', '#3b240d'], glow: '255,170,60',  gas: 3, beast: 1, hoard: 40000 },
+  { n: 'Magma labyrinth',  cols: 17, rows: 13, floor: ['#2a100c', '#130605'], stone: ['#c08a80', '#6e3d35', '#26100d'], glow: '255,100,50',  gas: 5, beast: 2, hoard: 150000 }
+];
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+function makeMaze(level, x0, y0) {
+  const K = CAVES[Math.min(level, CAVES.length) - 1], cols = K.cols, rows = K.rows, N = cols * rows;
+  // every cell starts walled off; a wandering carver joins them, giving one long winding route with many dead ends
+  const open = Array.from({ length: N }, () => [false, false, false, false]);
+  const seen = new Set(), c0 = 1 + Math.floor(rand01() * (cols - 2)), stack = [c0];
+  seen.add(c0);
+  while (stack.length) {
+    const i = stack[stack.length - 1], x = i % cols, y = Math.floor(i / cols), ways = [];
+    DIRS.forEach(([dx, dy], d) => { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && !seen.has(ny * cols + nx)) ways.push([d, ny * cols + nx]); });
+    if (!ways.length) { stack.pop(); continue; }
+    const [d, j] = ways[Math.floor(rand01() * ways.length)];
+    open[i][d] = true; open[j][(d + 2) % 4] = true; seen.add(j); stack.push(j);
+  }
+  const m = { level, K, cols, rows, x0, y0, x1: x0 + cols * CELL, y1: y0 + rows * CELL, c0, open, seen: new Uint8Array(N), lit: new Map(), at: -2, hasKey: false, done: false, t: 0, spent: 0, chests: [], vents: [], beasts: [], rects: [], sheet: null, fog: null };
+  const walk = starts => {                                 // steps from the starting cells to every other
+    const dist = new Array(N).fill(-1), from = new Array(N).fill(-1), q = [...starts];
+    for (const s of starts) dist[s] = 0;
+    for (let h = 0; h < q.length; h++) { const i = q[h]; DIRS.forEach(([dx, dy], d) => { if (!open[i][d]) return; const j = i + dx + dy * cols; if (dist[j] < 0) { dist[j] = dist[i] + 1; from[j] = i; q.push(j); } }); }
+    return { dist, from };
+  };
+  const main = walk([c0]);
+  m.goal = main.dist.indexOf(Math.max(...main.dist));
+  const route = []; for (let i = m.goal; i >= 0; i = main.from[i]) route.unshift(i);
+  m.route = route;
+  // the key hides down the dead end furthest from the way to the hoard
+  const off = walk(route).dist, ends = [];
+  for (let i = 0; i < N; i++) if (i !== m.goal && i !== c0 && open[i].filter(Boolean).length === 1) ends.push(i);
+  ends.sort((a, b) => off[b] - off[a] || main.dist[b] - main.dist[a]);
+  m.key = ends.length ? ends[0] : route[Math.floor(route.length / 2)];
+  m.chests.push({ i: m.goal, great: true, open: false, openT: 0 });
+  ends.slice(1).sort(() => rand01() - 0.5).slice(0, 1 + level).forEach((i, n) => m.chests.push({ i, great: false, map: n === 0, open: false, openT: 0 }));
+  for (let n = 0; n < K.gas; n++) { const i = route[Math.floor(route.length * (0.25 + 0.65 * (n + 0.5) / K.gas))]; if (i !== m.goal) m.vents.push({ i, ph: n * 1.3 }); }
+  for (let n = 0; n < K.beast; n++) { const i = route[Math.floor(route.length * (0.85 - n * 0.35))]; m.beasts.push({ i, to: i, was: i, u: 0, home: i, speed: 42 + 6 * n, path: [] }); }
+  // walls as solid boxes
+  const box = (x, y, w, h) => m.rects.push({ x, y, w, h });
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = y * cols + x, px = x0 + x * CELL, py = y0 + y * CELL, H = WALL / 2;
+    if (!open[i][0] && !(y === 0 && x === c0)) box(px - H, py - H, CELL + WALL, WALL);
+    if (!open[i][3]) box(px - H, py - H, WALL, CELL + WALL);
+    if (x === cols - 1 && !open[i][1]) box(px + CELL - H, py - H, WALL, CELL + WALL);
+    if (y === rows - 1 && !open[i][2]) box(px - H, py + CELL - H, CELL + WALL, WALL);
+  }
+  return m;
+}
+const cellXY = (m, i) => ({ x: m.x0 + (i % m.cols + 0.5) * CELL, y: m.y0 + (Math.floor(i / m.cols) + 0.5) * CELL });
+const inBounds = (m, x, y, pad = 0) => x > m.x0 - pad && x < m.x1 + pad && y > m.y0 - pad && y < m.y1 + pad;
+const mazeAt = (x, y, pad = 0) => S.mazes.find(m => inBounds(m, x, y, pad));
+const doorOf = m => ({ x: m.x0 + (m.c0 + 0.5) * CELL, y: m.y0 });
+
+// push a root tip out of any wall it has run into
+function outOfWalls(m, p) {
+  for (const r of m.rects) {
+    if (p.x < r.x - TIP_R || p.x > r.x + r.w + TIP_R || p.y < r.y - TIP_R || p.y > r.y + r.h + TIP_R) continue;
+    const cx = clamp(p.x, r.x, r.x + r.w), cy = clamp(p.y, r.y, r.y + r.h), dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+    if (d >= TIP_R) continue;
+    if (d > 0.001) { p.x = cx + dx / d * TIP_R; p.y = cy + dy / d * TIP_R; }
+    else { const L = p.x - r.x, R = r.x + r.w - p.x, T = p.y - r.y, B = r.y + r.h - p.y, k = Math.min(L, R, T, B); if (k === L) p.x = r.x - TIP_R; else if (k === R) p.x = r.x + r.w + TIP_R; else if (k === T) p.y = r.y - TIP_R; else p.y = r.y + r.h + TIP_R; }
+  }
+}
+const wallAt = (x, y) => { const m = mazeAt(x, y, 20); return !!m && m.rects.some(r => x > r.x - 5 && x < r.x + r.w + 5 && y > r.y - 5 && y < r.y + r.h + 5); };
+// move in small steps so even a very fast root cannot jump a wall; it slides along instead
+function mazeSweep(from, to) {
+  const m = mazeAt(to.x, to.y, 80) || mazeAt(from.x, from.y, 80);
+  if (!m) return;
+  const dx = to.x - from.x, dy = to.y - from.y, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 3)), p = { x: from.x, y: from.y };
+  for (let k = 0; k < n; k++) { p.x += dx / n; p.y += dy / n; outOfWalls(m, p); outOfWalls(m, p); }
+  to.x = p.x; to.y = p.y;
+}
+
+// ----- making room for them -----
+const caveTop = level => [1520, 2560, 3800, 5320][level - 1] || 5320 + (level - 4) * 1700;
+function addCave(level) {
+  const K = CAVES[Math.min(level, CAVES.length) - 1], w = K.cols * CELL, h = K.rows * CELL, y0 = caveTop(level);
+  while (WH < y0 + h + 260) extendWorld();
+  const x0 = Math.round(clamp(level === 1 ? MID - w / 2 + (rand01() < 0.5 ? -190 : 190) : rnd(X0 + 90, WW - w - 90), X0 + 90, WW - w - 90));
+  const m = makeMaze(level, x0, y0), clear = (o, pad = 46) => !inBounds(m, o.x, o.y, pad);
+  S.rocks = S.rocks.filter(o => clear(o, o.r + 40));
+  S.caves = S.caves.filter(o => clear(o, 100));
+  S.pods = S.pods.filter(o => clear(o));
+  if (S.treasures.some(t => t.kind === 'cosmic' && !clear(t))) S.cosmicOut = false;
+  S.treasures = S.treasures.filter(o => clear(o));
+  S.skels = S.skels.filter(o => !inBounds(m, o.x, o.y, 280));
+  S.minerals = (S.minerals || []).filter(o => clear(o));
+  S.mazes.push(m);
+  return m;
+}
+
+// ----- playing them -----
+function walkBack(done) {                                // retreat along your own root
+  let n = S.cur;
+  while (n.par && !done(n)) n = n.par;
+  S.cur = n; S.tip = { x: n.x, y: n.y }; S.lastFree = { x: n.x, y: n.y };
+  drag = false; target = null; finger = null; S.stuckT = 0;
+}
+const gasOn = (v, t) => (t + v.ph) % 3.4 < 1.3;
+function openChest(m, c) {
+  const at = cellXY(m, c.i);
+  c.open = true; c.openT = 0;
+  burst(at.x, at.y - 8, '#ffd84a', c.great ? 60 : 24); burst(at.x, at.y - 8, '#fff6c0', c.great ? 30 : 8);
+  if (c.great) {
+    const gold = m.K.hoard * Math.max(1, m.level - 3);
+    S.nut += gold; m.done = true; S.lantern = (S.lantern || 0) + 1;
+    note(at.x, at.y - 30, '+' + fmt(gold) + ' nutrients');
+    const free = ['speed', 'drill', 'rich', 'sense', 'water', 'pods', 'luck', 'feeder', 'sap', 'sun', 'orchard', 'wax'].filter(k => lv(k) < UPG[k].max);
+    if (free.length) { const k = free[Math.floor(rand01() * free.length)]; S.up[k] = lv(k) + 1; note(at.x, at.y - 52, 'Free ' + UPG[k].n + '!'); }
+    const seed = SEED_ORDER.find(k => !S.unlocked[k]);
+    if (seed) { S.unlocked[seed] = true; note(at.x, at.y - 74, TYPES[seed].name + ' seed!'); }
+    addSticker();
+    announce('You found the hoard of the ' + m.K.n + '!');
+    refreshBar();
+  } else {
+    const gold = Math.round(rnd(250, 500)) * m.level * m.level;
+    S.nut += gold; note(at.x, at.y - 28, '+' + fmt(gold));
+    if (c.map) { m.reveal = 7; announce('An old treasure map! Memorise the way'); }
+  }
+}
+function updateCaves(dt) {
+  // the next cave is laid out well before you could reach it
+  const next = S.mazes.length + 1;
+  if (S.tip.y > caveTop(next) - 900) addCave(next);
+  if (!S.caveTold && S.tip.y > 560) { S.caveTold = true; announce('Legend says a golden hoard lies deep below...'); }
+  for (const m of S.mazes) {
+    for (const c of m.chests) if (c.open) c.openT += dt;
+    if (m.reveal > 0) m.reveal -= dt;
+    const tip = S.tip;
+    if (!inBounds(m, tip.x, tip.y, 4)) continue;
+    m.t += dt;
+    if (!m.entered) { m.entered = true; announce(`${m.K.n}: find the key, then the great chest`); }
+    if (!m.done) m.spent += dt;
+    // the golden key
+    if (!m.hasKey) { const k = cellXY(m, m.key); if (Math.hypot(k.x - tip.x, k.y - tip.y) < 22) { m.hasKey = true; burst(k.x, k.y, '#ffd84a', 30); announce('The golden key! Now find the great chest'); } }
+    for (const c of m.chests) {
+      if (c.open) continue;
+      const at = cellXY(m, c.i);
+      if (Math.hypot(at.x - tip.x, at.y - tip.y) > (c.great ? 30 : 22)) continue;
+      if (c.great && !m.hasKey) { if (!(m.lockT > S.t)) { m.lockT = S.t + 2.5; note(at.x, at.y - 30, 'Locked! Find the key'); } continue; }
+      openChest(m, c);
+    }
+    // foul air: wait for it to clear, or be driven back
+    for (const v of m.vents) {
+      if (!gasOn(v, m.t)) continue;
+      const at = cellXY(m, v.i);
+      if (Math.hypot(at.x - tip.x, at.y - tip.y) < 26) { walkBack(n => Math.hypot(n.x - at.x, n.y - at.y) > 100); burst(tip.x, tip.y, '#9fe66a', 24); note(S.tip.x, S.tip.y - 24, 'Gas! Time it better'); break; }
+    }
+    // the guardians prowl the passages and chase when you are close
+    for (const b of m.beasts) {
+      if (b.i === b.to) {
+        const tx = Math.floor((S.tip.x - m.x0) / CELL), ty = Math.floor((S.tip.y - m.y0) / CELL);
+        const ways = [];
+        DIRS.forEach(([dx, dy], d) => { if (m.open[b.i][d]) ways.push(b.i + dx + dy * m.cols); });
+        const bx = b.i % m.cols, by = Math.floor(b.i / m.cols);
+        let pool = ways.filter(j => j !== b.was);
+        if (!pool.length) pool = ways;
+        b.hunting = Math.abs(tx - bx) + Math.abs(ty - by) <= 3;
+        if (b.hunting) pool = [...ways].sort((p, q) => Math.abs(p % m.cols - tx) + Math.abs(Math.floor(p / m.cols) - ty) - Math.abs(q % m.cols - tx) - Math.abs(Math.floor(q / m.cols) - ty));
+        b.to = b.hunting ? pool[0] : pool[Math.floor(rand01() * pool.length)];
+        b.u = 0;
+      }
+      b.u += dt * b.speed * (b.hunting ? 1.15 : 0.85) / CELL;
+      if (b.u >= 1) { b.was = b.i; b.i = b.to; b.u = 0; }
+      const p = cellXY(m, b.i), q = cellXY(m, b.to);
+      b.x = lerp(p.x, q.x, b.u); b.y = lerp(p.y, q.y, b.u);
+      if (!b.path.length || Math.hypot(b.x - b.path[0].x, b.y - b.path[0].y) > 3) { b.path.unshift({ x: b.x, y: b.y }); b.path.length = Math.min(b.path.length, 26); }
+      if (Math.hypot(b.x - S.tip.x, b.y - S.tip.y) < 17 && m.t > 2) {
+        const door = doorOf(m);
+        walkBack(n => !inBounds(m, n.x, n.y, -4) || Math.hypot(n.x - door.x, n.y - door.y - CELL / 2) < 34);
+        burst(b.x, b.y, '#ff6a4a', 26); announce('The cave crawler chased you out!');
+        b.i = b.to = b.was = b.home; b.u = 0; b.path = [];
+        break;
+      }
+    }
+  }
+}
+
+// ----- painting them -----
+function stoneShape(g, x, y, r, seed, stone) {
+  g.beginPath();
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + seed, d = r * (0.82 + grain(i, seed) * 0.34); g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); }
+  g.closePath();
+  const q = g.createRadialGradient(x - r * 0.45, y - r * 0.5, 1, x, y, r * 1.35);
+  q.addColorStop(0, stone[0]); q.addColorStop(0.45, stone[1]); q.addColorStop(1, stone[2]);
+  g.fillStyle = q; g.fill();
+  g.strokeStyle = 'rgba(8,5,3,.7)'; g.lineWidth = 1; g.stroke();
+  g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x + (grain(1, seed + 2) - 0.5) * r, y + (grain(2, seed + 2) - 0.5) * r, 1.6, 1.6);
+}
+function crystalCluster(g, x, y, col, seed) {
+  const q = g.createRadialGradient(x, y, 0, x, y, 24); q.addColorStop(0, `rgba(${col},.55)`); q.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = q; g.fillRect(x - 24, y - 24, 48, 48);
+  for (let i = 0; i < 5; i++) {
+    const a = -1.57 + (i - 2) * 0.45 + (grain(i, seed) - 0.5) * 0.3, h = 7 + grain(i, seed + 1) * 12;
+    g.save(); g.translate(x + (i - 2) * 3, y + 7); g.rotate(a + 1.57);
+    g.fillStyle = `rgba(${col},.95)`; g.beginPath(); g.moveTo(-3, 0); g.lineTo(-2.6, -h * 0.7); g.lineTo(0, -h); g.lineTo(2.6, -h * 0.7); g.lineTo(3, 0); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.moveTo(-1.4, 0); g.lineTo(-1.2, -h * 0.66); g.lineTo(0, -h); g.lineTo(0, 0); g.fill();
+    g.restore();
+  }
+}
+function paintCave(m) {
+  const pad = 60, W = m.x1 - m.x0 + pad * 2, H = m.y1 - m.y0 + pad * 2, K = m.K;
+  return sheetOf(W, H, 1.15, g => {
+    g.translate(pad, pad);
+    const w = m.cols * CELL, h = m.rows * CELL;
+    // floor
+    const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, K.floor[0]); f.addColorStop(1, K.floor[1]);
+    g.fillStyle = f; g.fillRect(-4, -4, w + 8, h + 8);
+    for (let i = 0; i < m.cols * m.rows * 26; i++) {
+      const x = grain(i, 101) * w, y = grain(i, 102) * h, s = 0.8 + Math.pow(grain(i, 103), 3) * 5;
+      g.fillStyle = i % 3 ? 'rgba(0,0,0,.3)' : `rgba(${K.glow},.1)`; g.beginPath(); g.ellipse(x, y, s, s * 0.7, i, 0, 7); g.fill();
+    }
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1;
+    for (let i = 0; i < m.cols * m.rows; i++) { let x = grain(i, 104) * w, y = grain(i, 105) * h; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 4; j++) { x += (grain(i + j, 106) - 0.5) * 26; y += (grain(i + j, 107) - 0.5) * 26; g.lineTo(x, y); } g.stroke(); }
+    // things lying about
+    for (let i = 0; i < m.cols * m.rows; i++) {
+      const r = grain(i, 110 + m.level), x = (i % m.cols) * CELL + 16 + grain(i, 111) * 30, y = Math.floor(i / m.cols) * CELL + 16 + grain(i, 112) * 30;
+      if (r < 0.09) crystalCluster(g, x, y, K.glow, i);
+      else if (r < 0.15) for (let j = 0; j < 3; j++) {           // glowing mushrooms
+        const mx = x + j * 8 - 8, my = y + (j % 2) * 4, s = 3 + grain(i + j, 113) * 3;
+        const q = g.createRadialGradient(mx, my, 0, mx, my, s * 4); q.addColorStop(0, 'rgba(120,255,210,.4)'); q.addColorStop(1, 'rgba(120,255,210,0)'); g.fillStyle = q; g.fillRect(mx - s * 4, my - s * 4, s * 8, s * 8);
+        g.strokeStyle = '#cfe8d8'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(mx, my + s * 2); g.lineTo(mx, my); g.stroke();
+        g.fillStyle = '#6fe8c0'; g.beginPath(); g.ellipse(mx, my, s, s * 0.7, 0, Math.PI, 0); g.fill();
+      } else if (r < 0.19) {                                    // old bones
+        g.strokeStyle = '#d8d0ba'; g.lineCap = 'round'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(x - 10, y + 6); g.lineTo(x + 8, y - 4); g.stroke();
+        for (const [bx, by] of [[x - 10, y + 6], [x + 8, y - 4]]) { g.fillStyle = '#d8d0ba'; g.beginPath(); g.arc(bx - 1.5, by - 1.5, 2.4, 0, 7); g.arc(bx + 1.5, by + 1.5, 2.4, 0, 7); g.fill(); }
+        g.fillStyle = '#cfc6ac'; g.beginPath(); g.arc(x + 4, y + 10, 5, 0, 7); g.fill(); g.fillStyle = '#1a130c'; g.fillRect(x + 1.5, y + 8, 2, 2.4); g.fillRect(x + 5, y + 8, 2, 2.4);
+      } else if (r < 0.23) {                                    // cobweb in a corner
+        const cx = (i % m.cols) * CELL + WALL / 2, cy = Math.floor(i / m.cols) * CELL + WALL / 2;
+        g.strokeStyle = 'rgba(230,235,245,.28)'; g.lineWidth = 0.7;
+        for (let j = 0; j <= 4; j++) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(j * 0.39) * 30, cy + Math.sin(j * 0.39) * 30); g.stroke(); }
+        for (const d of [9, 17, 25]) { g.beginPath(); for (let j = 0; j <= 4; j++) g.lineTo(cx + Math.cos(j * 0.39) * d, cy + Math.sin(j * 0.39) * d); g.stroke(); }
+      }
+    }
+    // wall shadows, then the walls themselves, built stone by stone
+    g.fillStyle = 'rgba(0,0,0,.5)';
+    for (const r of m.rects) g.fillRect(r.x - m.x0 + 5, r.y - m.y0 + 7, r.w, r.h);
+    m.rects.forEach((r, n) => {
+      const flat = r.w > r.h, len = flat ? r.w : r.h, x = r.x - m.x0, y = r.y - m.y0;
+      g.fillStyle = K.stone[2]; g.fillRect(x + 2, y + 2, r.w - 4, r.h - 4);
+      for (let d = 7, k = 0; d < len - 3; d += 11, k++) stoneShape(g, flat ? x + d : x + r.w / 2, flat ? y + r.h / 2 : y + d, 8 + grain(n, k) * 2.6, n * 13 + k, K.stone);
+    });
+    // a ragged rim of boulders round the whole cavern, with a carved doorway
+    const door = (m.c0 + 0.5) * CELL;
+    let n = 0;
+    for (const [ax, ay, bx, by, ox, oy] of [[0, 0, w, 0, 0, -1], [w, 0, w, h, 1, 0], [w, h, 0, h, 0, 1], [0, h, 0, 0, -1, 0]]) {
+      const len = Math.hypot(bx - ax, by - ay);
+      for (let d = 0; d <= len; d += 19, n++) {
+        const x = ax + (bx - ax) * d / len, y = ay + (by - ay) * d / len;
+        if (oy < 0 && Math.abs(x - door) < CELL * 0.55) continue;
+        stoneShape(g, x + ox * (13 + grain(n, 121) * 9), y + oy * (13 + grain(n, 121) * 9), 13 + grain(n, 122) * 9, n + 7, K.stone);
+        if (oy < 0 && n % 3 === 0) { g.fillStyle = K.stone[1]; g.beginPath(); g.moveTo(x - 6, y + 4); g.lineTo(x + 6, y + 4); g.lineTo(x + grain(n, 123) * 4 - 2, y + 14 + grain(n, 124) * 16); g.fill(); }
+      }
+    }
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) stoneShape(g, door + s * (CELL * 0.62), -8 - k * 15, 11, 300 + k + s, K.stone);
+    stoneShape(g, door - 16, -44, 15, 310, K.stone); stoneShape(g, door + 16, -44, 15, 311, K.stone); stoneShape(g, door, -50, 16, 312, K.stone);
+    g.strokeStyle = `rgb(${K.glow})`; g.lineWidth = 2.4; g.lineCap = 'round';
+    g.beginPath(); g.arc(door, -49, 6, 0, 7); g.moveTo(door, -43); g.lineTo(door, -35); g.moveTo(door, -39); g.lineTo(door + 4, -39); g.stroke();
+  });
+}
+function paintFog(m) {
+  if (!m.fog) { m.fog = document.createElement('canvas'); m.fog.width = m.cols * 4 + 2; m.fog.height = m.rows * 4 + 2; }
+  const g = m.fog.getContext('2d'), img = g.createImageData(m.fog.width, m.fog.height), W = m.fog.width;
+  for (let y = 0; y < m.fog.height; y++) for (let x = 0; x < W; x++) {
+    const cx = clamp(Math.floor((x - 1) / 4), 0, m.cols - 1), cy = clamp(Math.floor((y - 1) / 4), 0, m.rows - 1), i = cy * m.cols + cx;
+    const d = m.lit.get(i), a = d !== undefined ? [0, 0, 0.08, 0.3, 0.45][d] : m.seen[i] ? 0.66 : 0.975, k = (y * W + x) * 4;
+    img.data[k] = 6; img.data[k + 1] = 4; img.data[k + 2] = 8; img.data[k + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function lightUp(m) {                                    // your glow reaches only a couple of turns down each passage
+  const inside = inBounds(m, S.tip.x, S.tip.y, 0);
+  const i = inside ? Math.floor((S.tip.y - m.y0) / CELL) * m.cols + Math.floor((S.tip.x - m.x0) / CELL) : -1;
+  const reach = 2 + Math.min(1, S.lantern || 0), key = i * 10 + reach;
+  if (key === m.at && m.fog) return;
+  m.at = key; m.lit = new Map();
+  if (i >= 0) {
+    const q = [[i, 0]]; m.lit.set(i, 0);
+    for (let h = 0; h < q.length; h++) { const [c, d] = q[h]; if (d >= reach) continue; DIRS.forEach(([dx, dy], k) => { if (!m.open[c][k]) return; const j = c + dx + dy * m.cols; if (!m.lit.has(j)) { m.lit.set(j, d + 1); q.push([j, d + 1]); } }); }
+  }
+  m.lit.forEach((d, c) => m.seen[c] = 1);
+  m.seen[m.c0] = 1;
+  paintFog(m);
+}
+function drawChest(x, y, great, open, openT, locked) {
+  const k = great ? 1.25 : 0.82, lift = open ? Math.min(1, openT * 3) : 0;
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  if (open && great) {                                    // light pours out
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 7; i++) { const a = -1.57 + (i - 3) * 0.32 + Math.sin(S.t * 1.4 + i) * 0.06; ctx.fillStyle = 'rgba(255,205,80,.13)'; ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(Math.cos(a - 0.09) * 70, Math.sin(a - 0.09) * 70); ctx.lineTo(Math.cos(a + 0.09) * 70, Math.sin(a + 0.09) * 70); ctx.fill(); }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  glow('255,200,70', 0, 0, 34, 28, open ? 0.75 : 0.4 + 0.15 * Math.sin(S.t * 3));
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(2, 15, 22, 5, 0, 0, 7); ctx.fill();
+  const wood = ctx.createLinearGradient(0, -12, 0, 15); wood.addColorStop(0, '#a5602a'); wood.addColorStop(1, '#4e2408');
+  const gold = ctx.createLinearGradient(-20, -10, 20, 14); gold.addColorStop(0, '#fff2a8'); gold.addColorStop(0.45, '#e8ac1e'); gold.addColorStop(1, '#8a5a04');
+  if (open) {                                              // the lid thrown back, and the gold inside
+    ctx.fillStyle = wood; ctx.beginPath(); ctx.moveTo(-18, -3); ctx.lineTo(-16, -3 - 17 * lift); ctx.quadraticCurveTo(0, -3 - 24 * lift, 16, -3 - 17 * lift); ctx.lineTo(18, -3); ctx.fill(); ctx.strokeStyle = gold; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#2a1204'; ctx.fillRect(-17, -4, 34, 6);
+    for (let i = 0; i < 16; i++) { const cx = -14 + (i * 7.3) % 29, cy = -2 - (i % 3) * 2.4 - (1 - Math.abs(cx) / 16) * 4; ctx.fillStyle = gold; ctx.beginPath(); ctx.ellipse(cx, cy, 3.6, 2.6, i, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(110,70,0,.8)'; ctx.lineWidth = 0.7; ctx.stroke(); }
+    for (const [gx, gy, c] of [[-8, -7, '#ff4a6a'], [6, -8, '#4ad0ff'], [1, -10, '#7fe86a']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(gx, gy - 3); ctx.lineTo(gx + 3, gy); ctx.lineTo(gx, gy + 3); ctx.lineTo(gx - 3, gy); ctx.fill(); }
+  }
+  ctx.fillStyle = wood; ctx.beginPath(); ctx.roundRect(-18, -1, 36, 16, 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(40,16,2,.7)'; ctx.lineWidth = 0.8; for (const py of [4, 9]) { ctx.beginPath(); ctx.moveTo(-18, py); ctx.lineTo(18, py); ctx.stroke(); }
+  if (!open) { ctx.fillStyle = wood; ctx.beginPath(); ctx.moveTo(-18, -1); ctx.quadraticCurveTo(-18, -15, 0, -15); ctx.quadraticCurveTo(18, -15, 18, -1); ctx.fill(); }
+  ctx.strokeStyle = gold; ctx.lineWidth = 3;
+  for (const bx of [-12, 12]) { ctx.beginPath(); ctx.moveTo(bx, 15); ctx.lineTo(bx, open ? -1 : -13); ctx.stroke(); }
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-18, -1); ctx.lineTo(18, -1); ctx.moveTo(-18, 15); ctx.lineTo(18, 15); ctx.stroke();
+  ctx.fillStyle = gold; ctx.beginPath(); ctx.roundRect(-4.5, -3, 9, 10, 2); ctx.fill();
+  ctx.fillStyle = '#3a2204'; ctx.beginPath(); ctx.arc(0, 1, 1.8, 0, 7); ctx.fill(); ctx.fillRect(-0.7, 1, 1.4, 4);
+  if (locked && !open) { ctx.strokeStyle = '#cdd6e6'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, 8, 4, Math.PI, 0); ctx.stroke(); ctx.fillStyle = '#9aa6bc'; ctx.fillRect(-6, 8, 12, 9); ctx.fillStyle = '#2a3040'; ctx.fillRect(-1, 11, 2, 4); }
+  ctx.restore();
+}
+function drawKey(x, y, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(-0.6);
+  ctx.strokeStyle = '#7a5000'; ctx.lineCap = 'round';
+  for (const [col, w] of [['#7a5000', 6], ['#ffd23a', 3.6], ['#fff3a8', 1.2]]) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(-9, 0, 6.5, 0, 7); ctx.moveTo(-2.5, 0); ctx.lineTo(15, 0); ctx.moveTo(10, 0); ctx.lineTo(10, 7); ctx.moveTo(15, 0); ctx.lineTo(15, 6); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawBeast(m, b) {
+  if (b.x === undefined) return;
+  const pts = b.path.length ? b.path : [b];
+  for (let i = Math.min(11, Math.floor((pts.length - 1) / 2)); i >= 0; i--) {
+    const p = pts[Math.min(pts.length - 1, i * 2)], q = pts[Math.min(pts.length - 1, i * 2 + 1)] || p;
+    const a = i ? Math.atan2(p.y - q.y, p.x - q.x) : Math.atan2(cellXY(m, b.to).y - p.y, cellXY(m, b.to).x - p.x), r = i ? 9 - i * 0.45 : 10.5;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a);
+    ctx.strokeStyle = '#c8501e'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (const s of [-1, 1]) { const step = Math.sin(S.t * 14 + i * 1.3) * 4 * s; ctx.beginPath(); ctx.moveTo(0, s * r * 0.6); ctx.lineTo(step, s * (r + 4)); ctx.lineTo(step - 3, s * (r + 9)); ctx.stroke(); }
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.4, 1, 0, 0, r * 1.2); g.addColorStop(0, '#e8845a'); g.addColorStop(0.5, '#8a2a18'); g.addColorStop(1, '#2a0804');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.95, r, 0, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(15,3,0,.8)'; ctx.lineWidth = 1; ctx.stroke();
+    if (!i) {
+      ctx.strokeStyle = '#e8a060'; ctx.lineWidth = 1.6;
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(8, s * 4); ctx.quadraticCurveTo(18, s * 10, 22, s * (6 + Math.sin(S.t * 8) * 3)); ctx.stroke(); ctx.beginPath(); ctx.moveTo(9, s * 6); ctx.quadraticCurveTo(17, s * 7, 15, s * 1); ctx.stroke(); }
+      for (const s of [-1, 1]) glow(b.hunting ? '255,40,20' : '255,190,40', 5, s * 4, 5);
+    }
+    ctx.restore();
+  }
+}
+function drawMazes() {
+  for (const m of S.mazes) {
+    const pad = 60, seenNow = m.x1 + pad > S.cam.x - 200 && m.x0 - pad < S.cam.x + VW + 200 && m.y1 + pad > S.cam.y - 200 && m.y0 - pad < S.cam.y + VH + 200;
+    if (!seenNow) { m.sheet = null; continue; }           // only keep the paintings you are near
+    if (!m.sheet) m.sheet = paintCave(m);
+    lightUp(m);
+    ctx.drawImage(m.sheet, m.x0 - pad, m.y0 - pad, m.x1 - m.x0 + pad * 2, m.y1 - m.y0 + pad * 2);
+    for (const v of m.vents) {
+      const at = cellXY(m, v.i), u = (m.t + v.ph) % 3.4;
+      ctx.fillStyle = '#05130a'; ctx.beginPath(); ctx.ellipse(at.x, at.y + 6, 15, 6, 0, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(150,255,120,.7)'; ctx.lineWidth = 1.4; ctx.stroke();
+      if (u < 1.3) { const s = Math.sin(u / 1.3 * Math.PI); for (let i = 0; i < 9; i++) glow(i % 2 ? '120,230,70' : '190,255,100', at.x + Math.sin(i * 2.4 + S.t * 3) * 14, at.y + 6 - ((S.t * 34 + i * 9) % 40), 15 * s + 3, 15 * s + 3, 0.6 * s + 0.15); }
+      else if (u > 2.7) for (let i = 0; i < 4; i++) { ctx.fillStyle = 'rgba(190,255,130,.85)'; ctx.beginPath(); ctx.arc(at.x - 9 + i * 6, at.y + 6 - ((S.t * 22 + i * 5) % 9), 2, 0, 7); ctx.fill(); }
+    }
+    for (const c of m.chests) { const at = cellXY(m, c.i); drawChest(at.x, at.y + 4, c.great, c.open, c.openT, c.great && !m.hasKey); }
+    if (!m.hasKey) { const at = cellXY(m, m.key), y = at.y + Math.sin(S.t * 3) * 4; glow('255,215,80', at.x, y, 26, 26, 0.8); drawKey(at.x, y); }
+    for (const b of m.beasts) drawBeast(m, b);
+    // darkness over everything you have not lit
+    const px = CELL / 4;
+    ctx.globalAlpha = m.reveal > 0 ? clamp(1 - m.reveal, 0.12, 1) : m.done ? 0.35 : 1;
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(m.fog, m.x0 - px, m.y0 - px, m.fog.width * px, m.fog.height * px);
+    ctx.globalAlpha = 1;
+    // what shines through the dark: the hoard, eyes, and the doorway
+    if (!m.done) { const at = cellXY(m, m.goal); glow('255,200,70', at.x, at.y, 30, 30, 0.22 + 0.1 * Math.sin(S.t * 2)); }
+    for (const b of m.beasts) if (b.x !== undefined) glow(b.hunting ? '255,40,20' : '255,190,40', b.x, b.y, 7, 7, 0.8);
+    const door = doorOf(m);
+    glow(m.K.glow, door.x, door.y - 6, 46, 40, m.done ? 0.2 : 0.45 + 0.2 * Math.sin(S.t * 2.5));
+    for (let i = 0; i < 8 && !m.done; i++) { const u = (S.t * 0.25 + i / 8) % 1; glow('255,225,140', door.x + Math.sin(i * 7 + S.t) * 24, door.y - u * 90, 3.4, 3.4, 1 - u); }
+  }
+}
+// a golden pointer to the next unopened cave, and what you are carrying while inside one
+function drawCaveGuide() {
+  const m = S.mazes.find(q => !q.done), inside = mazeAt(S.tip.x, S.tip.y, 0);
+  if (inside && !S.map) {
+    const secs = Math.floor(inside.spent), text = `${inside.K.n}  ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, state = inside.done ? 'Hoard found!' : inside.hasKey ? 'Key found: open the chest' : 'Find the key';
+    ctx.font = '800 16px system-ui, sans-serif';
+    const w = Math.max(ctx.measureText(text).width, ctx.measureText(state).width) + 66, x = 12, y = VH - 66;
+    rr(x, y, w, 54, 12); ctx.fillStyle = 'rgba(14,10,6,.82)'; ctx.fill(); ctx.strokeStyle = `rgba(${inside.K.glow},.8)`; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.globalAlpha = inside.hasKey ? 1 : 0.3; drawKey(x + 24, y + 27, 1.1); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffe9b8'; ctx.fillText(text, x + 50, y + 23);
+    ctx.fillStyle = inside.hasKey ? '#8fe86a' : '#c9bfa8'; ctx.font = '700 14px system-ui, sans-serif'; ctx.fillText(state, x + 50, y + 43);
+    return;
+  }
+  if (!m || inside || S.tip.y < 640 || S.possessed || S.focus) return;
+  const door = doorOf(m), at = toScreen(door.x, door.y - 20);
+  const top = (TALL ? 250 : 130) + (stripOn() ? STRIP_H : 0);
+  if (at.x > 20 && at.x < VW - 20 && at.y > top && at.y < VH - 40) return;    // you can see it
+  const x = clamp(at.x, 46, VW - 46), y = clamp(at.y, top, VH - 150), a = Math.atan2(at.y - y, at.x - x) || Math.atan2(door.y - S.tip.y, door.x - S.tip.x);
+  glow('255,200,70', x, y, 40, 40, 0.6);
+  ctx.fillStyle = 'rgba(20,14,6,.85)'; ctx.beginPath(); ctx.arc(x, y, 23, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd86b'; ctx.lineWidth = 2.5; ctx.stroke();
+  drawKey(x, y, 0.9);
+  ctx.save(); ctx.translate(x + Math.cos(a) * 32, y + Math.sin(a) * 32); ctx.rotate(a); ctx.fillStyle = '#ffd86b'; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-5, -8); ctx.lineTo(-5, 8); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#ffe9b8'; ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; const far = Math.round(Math.hypot(door.x - S.tip.x, door.y - S.tip.y) / 20) + ' m';
+  ctx.strokeText('Secret cave ' + far, x, y + 40); ctx.fillText('Secret cave ' + far, x, y + 40); ctx.textAlign = 'left';
+}
+
 function drawCaves() {
   for (const c of S.caves) {
     if (c.x + c.rx < S.cam.x || c.x - c.rx > S.cam.x + VW || c.y + c.ry < S.cam.y || c.y - c.ry > S.cam.y + VH) continue;
@@ -3057,7 +3467,7 @@ function drawTip() {
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 15, 0, 7); ctx.fill();
   ctx.fillStyle = '#e9c48c'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff1c8'; ctx.beginPath(); ctx.arc(x, y - 1, 3.5, 0, 7); ctx.fill();
-  if (S.tipNote < 8) {
+  if (S.tipNote < 8 && !(S.mazes && mazeAt(x, y))) {
     ctx.globalAlpha = clamp(1 - (S.tipNote - 6) / 2, 0, 1) * 0.9;
     ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText('you: root tip', x + 1, y + 27);
@@ -4525,6 +4935,7 @@ function render() {
   drawDecor();
   drawWaterTable();
   drawCaves();
+  drawMazes();
   for (const k of S.skels) drawDigSite(k);
   drawWormTrails();
   for (const r of S.rocks) if (r.x > S.cam.x - 60 && r.x < S.cam.x + VW + 60 && r.y > S.cam.y - 60 && r.y < S.cam.y + VH + 60) drawRock(r);
@@ -4559,6 +4970,7 @@ function render() {
   if (S.storm && S.storm.flash > 0) { ctx.fillStyle = `rgba(205,218,255,${0.24 * S.storm.flash * S.storm.flash})`; ctx.fillRect(0, 0, VW, VH); }
   if (stripOn()) drawStrip(L);
   drawHUD();
+  drawCaveGuide();
   drawAlarm(stripOn() ? STRIP_H + 3 : 0);
 }
 
@@ -4601,6 +5013,7 @@ function startSpace(reward) {
 }
 function leaveSpace() { S.space = null; }
 function saveBest() {
+  if (S.space && S.space.sandbox) return;
   if (S.orbit.h > spaceBest) { spaceBest = Math.floor(S.orbit.h); try { localStorage.setItem('deeproots-space', spaceBest); } catch (e) {} }
 }
 function goPlay() { S.space.phase = 'play'; S.space.t = 0; beginWave(); }
@@ -4719,6 +5132,7 @@ function strike(a, dmg, melt = 1) {
 }
 function hurt(n) {
   const Q = S.space, O = S.orbit;
+  if (Q.safe) { puff(Q.x, PY, '#7fd8ff', 10); return; }
   if (Q.shield > 0) { Q.shield = 0; puff(Q.x, PY, '#7fd8ff', 16); return; }
   O.hp -= n; Q.hurt = 0.4; Q.combo = 0;
   boom(Q.x, PY, 16, '255,110,90', 3);
@@ -4876,8 +5290,11 @@ function updateSpace(dt) {
     }
   }
   Q.drops = Q.drops.filter(d => !d.got && d.y < VH + 30);
-  if (Q.phase === 'play' && O.crystals >= 3) { O.crystals -= 3; offerPerks(true); if (Q.phase === 'pick') return; }
-  if (Q.phase === 'play' && !Q.queue.length && !Q.aliens.length && !Q.drops.length && Q.belt <= 0 && !(Q.belt > -8 && Q.rocks.length) && Q.t > 2) offerPerks();
+  if (Q.phase === 'play' && O.crystals >= 3 && !Q.sandbox) { O.crystals -= 3; offerPerks(true); if (Q.phase === 'pick') return; }
+  if (Q.phase === 'play' && !Q.queue.length && !Q.aliens.length && !Q.drops.length && Q.belt <= 0 && !(Q.belt > -8 && Q.rocks.length) && Q.t > 2) {
+    if (!Q.sandbox) offerPerks();
+    else if (Q.fight !== 'calm') { if (Q.fight === 'mix') O.wave++; beginWave(); }
+  }
 }
 function guardLeaves() {
   const n = perk('guard'), Q = S.space;
@@ -4899,8 +5316,9 @@ function canvasPoint(e) { const r = cv.getBoundingClientRect(); return [(e.clien
 function spaceTap(e) {
   const [x, y] = canvasPoint(e), Q = S.space;
   if (Q.phase === 'intro') { if (Q.t > 2) goPlay(); return; }
-  if (inBox(HOME, x, y)) { saveBest(); leaveSpace(); return; }
-  if (Q.phase === 'down') { if (inBox(AGAIN, x, y)) retrySpace(); else if (inBox(GIVEUP, x, y)) leaveSpace(); return; }
+  if (inBox(HOME, x, y)) { saveBest(); exitSpace(); return; }
+  if (Q.sandbox && inBox(TOOLS(), x, y)) { spaceTools(); return; }
+  if (Q.phase === 'down') { if (inBox(AGAIN, x, y)) retrySpace(); else if (inBox(GIVEUP, x, y)) exitSpace(); return; }
   if (Q.phase === 'pick') { if (Q.t > 0.5) Q.picks.forEach((k, i) => { if (Q.phase === 'pick' && inBox(cardAt(i), x, y)) takePerk(k); }); return; }
   if (Q.burst >= 100 && Math.hypot(x - BURST.x, y - BURST.y) < BURST.r + 14) { pollenBurst(); return; }
   if (Q.cloud >= 100 && Math.hypot(x - CLOUD.x, y - CLOUD.y) < CLOUD.r + 14) { pollenCloud(); return; }
@@ -4915,7 +5333,8 @@ function spaceMove(e) {
 function spaceRelease(e) { if (S && S.space && S.space.held === e.pointerId) S.space.held = null; }
 function spaceKey(e) {
   const Q = S.space;
-  if (e.key === 'Escape') { leaveSpace(); return; }
+  if (e.key === 'Escape') { exitSpace(); return; }
+  if (Q.sandbox && (e.key === 't' || e.key === 'T')) { spaceTools(); return; }
   if (e.key.startsWith('Arrow')) { keys[e.key] = true; return; }
   if (Q.phase === 'pick' && '123'.includes(e.key) && Q.picks[+e.key - 1]) { takePerk(Q.picks[+e.key - 1]); return; }
   if (e.key === 'c' || e.key === 'C') { pollenCloud(); return; }
@@ -4923,6 +5342,54 @@ function spaceKey(e) {
   if (Q.phase === 'intro') { if (Q.t > 2) goPlay(); }
   else if (Q.phase === 'down') retrySpace();
   else pollenBurst();
+}
+
+// ---------- space sandbox: straight to the stars, everything free, nothing to lose ----------
+const TOOLS = () => ({ x: HOME.x, y: HOME.y + HOME.h + 10, w: HOME.w, h: 50 });
+function spaceSandbox() {
+  start('sandbox', chosenType);
+  startSpace(false);
+  const Q = S.space;
+  Object.assign(Q, { sandbox: true, safe: true, fight: 'mix' });
+  goPlay();
+  say(`${TYPES[Q.type].name}: ${armOf().n}! Try the Toolbox`, 4);
+}
+function exitSpace() {
+  const lab = S.space && S.space.sandbox;
+  leaveSpace();
+  if (lab) { S.started = false; S.paused = true; showMenu(); }
+}
+function pickFight(kind) {
+  const Q = S.space, O = S.orbit;
+  Object.assign(Q, { fight: kind, phase: 'play', aliens: [], bombs: [], rocks: [], drops: [], queue: [], belt: 0, fog: 0 });
+  O.wave = { mix: 1, aliens: 2, big: 6, belt: 3, boss: 4, calm: 1 }[kind];
+  if (kind === 'calm') say('Calm sky. Just fly', 2); else beginWave();
+}
+function spaceTools() {
+  const Q = S.space, O = S.orbit;
+  if (!Q) return;
+  S.paused = true; Q.held = null;
+  pan.classList.remove('hide');
+  const keep = panc.scrollTop;
+  const chip = (attr, text, on) => `<button ${attr} class="${on ? 'on' : ''}">${text}</button>`;
+  const levels = (list, have, tag) => Object.keys(list).map(k => chip(`data-${tag}="${k}"`, `${list[k].n} ${have(k)}/${list[k].max}`, have(k) > 0)).join('');
+  panc.innerHTML = '<h2>Space toolbox</h2><button class="btn big" data-close>Back to space</button>'
+    + `<h3>Your plant and weapon</h3><div class="picks">${Object.keys(TYPES).map(k => chip(`data-type="${k}"`, TYPES[k].name, k === Q.type)).join('')}</div><p>${armOf().n}</p>`
+    + `<h3>What to fight</h3><div class="picks">${[['mix', 'Everything'], ['aliens', 'Aliens'], ['big', 'Big fleet'], ['belt', 'Asteroids'], ['boss', 'Mothership'], ['calm', 'Calm sky']].map(([k, n]) => chip(`data-fight="${k}"`, n, Q.fight === k)).join('')}</div>`
+    + `<h3>Mega upgrades</h3><div class="picks">${levels(MEGAS, mega, 'mega')}</div>`
+    + `<h3>Upgrades</h3><div class="picks">${levels(PERKS, perk, 'perk')}</div>`
+    + `<div class="picks">${chip('data-max', 'Max everything')}${chip('data-none', 'Remove upgrades')}${chip('data-safe', Q.safe ? 'Nothing hurts me: on' : 'Nothing hurts me: off', Q.safe)}</div>`;
+  panc.scrollTop = keep;
+  const on = (sel, fn) => panc.querySelectorAll(sel).forEach(b => b.onclick = () => { fn(b.dataset); spaceTools(); });
+  const sturdy = () => { O.max = 100 + 30 * perk('thick'); O.hp = O.max; };
+  on('[data-type]', d => { Q.type = d.type; Q.shots = []; });
+  on('[data-fight]', d => pickFight(d.fight));
+  on('[data-mega]', d => { O.mega[d.mega] = (mega(d.mega) + 1) % (MEGAS[d.mega].max + 1); Q.timers = {}; if (!mega('dome')) Q.shield = 0; });
+  on('[data-perk]', d => { O.up[d.perk] = (perk(d.perk) + 1) % (PERKS[d.perk].max + 1); sturdy(); });
+  on('[data-max]', () => { for (const k in MEGAS) O.mega[k] = MEGAS[k].max; for (const k in PERKS) O.up[k] = PERKS[k].max; Q.timers = {}; sturdy(); });
+  on('[data-none]', () => { O.mega = {}; O.up = {}; Q.timers = {}; Q.shield = 0; sturdy(); });
+  on('[data-safe]', () => { Q.safe = !Q.safe; });
+  panc.querySelector('[data-close]').onclick = closePanel;
 }
 
 // ----- drawing the battle -----
@@ -5705,13 +6172,14 @@ function drawBattle() {
     ctx.fillStyle = full ? '#3a2606' : '#8d94b0'; ctx.font = '900 17px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('POLLEN', at.x, at.y - 3); ctx.fillText(name, at.x, at.y + 18); ctx.textAlign = 'left';
   }
   const btn = (b, text, col) => { rr(b.x, b.y, b.w, b.h, 14); ctx.fillStyle = col; ctx.fill(); ctx.fillStyle = '#14203a'; ctx.font = '800 20px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 7); ctx.textAlign = 'left'; };
-  btn(HOME, 'Go home', '#ffe08a');
+  btn(HOME, Q.sandbox ? 'Exit' : 'Go home', '#ffe08a');
+  if (Q.sandbox) btn(TOOLS(), 'Toolbox', '#8fe86a');
   ctx.textAlign = 'center';
   if (Q.phase === 'down') {
     ctx.fillStyle = 'rgba(4,6,16,.75)'; ctx.fillRect(0, 0, VW, VH);
     ctx.fillStyle = '#ff9a8a'; ctx.font = '800 38px system-ui, sans-serif'; ctx.fillText('The aliens nibbled your plant!', VW / 2, 240, VW - 30);
     ctx.fillStyle = '#fff'; ctx.font = '600 22px system-ui, sans-serif'; ctx.fillText(`You grew to ${fmt(O.h)} km and zapped ${O.kills}. You keep your upgrades.`, VW / 2, 292, VW - 30);
-    btn(AGAIN, 'Try again', '#8fe86a'); btn(GIVEUP, 'Go home', '#ffe08a');
+    btn(AGAIN, 'Try again', '#8fe86a'); btn(GIVEUP, Q.sandbox ? 'Exit' : 'Go home', '#ffe08a');
   } else if (Q.phase === 'pick') {
     ctx.fillStyle = 'rgba(4,6,16,.68)'; ctx.fillRect(0, 0, VW, VH);
     ctx.textAlign = 'center';
@@ -5786,6 +6254,8 @@ function toggleMap() { if (!S || S.over || S.space) return; S.focus = null; S.ma
 function mapView() {
   let low = WH0;
   for (const q of S.trail) low = Math.max(low, q.y + 200);
+  const hidden = S.mazes.find(m => !m.done);
+  if (hidden) low = Math.max(low, hidden.y1 + 80);
   return { top: 56, sx: VW / (WW - X0), sy: (VH - 64) / (low - 100), y0: 100, low };
 }
 const mapXY = (v, x, y) => [(x - X0) * v.sx, v.top + (y - v.y0) * v.sy];
@@ -5813,6 +6283,11 @@ function drawMap() {
     ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
   }
   const dot = (x, y, r, col) => { const [a, b] = mapXY(v, x, y); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(a, b, r, 0, 7); ctx.fill(); };
+  for (const m of S.mazes) {
+    const [a, b] = mapXY(v, m.x0, m.y0), [c, d] = mapXY(v, m.x1, m.y1);
+    ctx.strokeStyle = m.done ? '#8fe86a' : '#ffd86b'; ctx.lineWidth = 2; ctx.fillStyle = 'rgba(10,6,4,.55)'; ctx.fillRect(a, b, c - a, d - b); ctx.strokeRect(a, b, c - a, d - b);
+    ctx.fillStyle = ctx.strokeStyle; ctx.font = '900 18px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(m.done ? '\u2713' : '?', (a + c) / 2, (b + d) / 2 + 6); ctx.textAlign = 'left';
+  }
   // treasure you have been close to
   for (const t of S.treasures) if (t.kind === 'cosmic' || S.trail.some((q, i) => i % 3 === 0 && Math.hypot(q.x - t.x, q.y - t.y) < 320))
     dot(t.x, t.y, t.kind === 'cosmic' ? 8 : 5, t.kind === 'cosmic' ? '#ffe27a' : t.kind === 'seed' ? '#7fe06a' : '#9ef5ff');
@@ -6019,6 +6494,9 @@ function showMenu(afterGame) {
   small('Space battle', 'Dodge and blast aliens', () => { start('sandbox', chosenType); startSpace(false); });
   if (saved.children.length) modes.appendChild(saved);
   modes.appendChild(grid);
+  const labRow = document.createElement('div'); labRow.className = 'modes wide';
+  small('Space sandbox', 'Fly free: every plant, weapon and upgrade', spaceSandbox, labRow);
+  modes.appendChild(labRow);
   ov.classList.remove('hide');
   const main = modes.querySelector('.btn.big');
   plantWheel(types, chosenType, (k, open) => {
