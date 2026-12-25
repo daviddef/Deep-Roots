@@ -3329,7 +3329,7 @@ function drawCaveGuide() {
   drawKey(x, y, 0.9);
   ctx.save(); ctx.translate(x + Math.cos(a) * 32, y + Math.sin(a) * 32); ctx.rotate(a); ctx.fillStyle = '#ffd86b'; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-5, -8); ctx.lineTo(-5, 8); ctx.fill(); ctx.restore();
   ctx.fillStyle = '#ffe9b8'; ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center';
-  ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; const far = Math.round(Math.hypot(door.x - S.tip.x, door.y - S.tip.y) / 20) + ' m';
+  ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; const far = Math.round(Math.hypot(door.x - S.tip.x, door.y - S.tip.y) / 2) + ' cm';
   ctx.strokeText('Secret cave ' + far, x, y + 40); ctx.fillText('Secret cave ' + far, x, y + 40); ctx.textAlign = 'left';
 }
 
