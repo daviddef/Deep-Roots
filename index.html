@@ -5330,7 +5330,7 @@ function updateSpace(dt) {
     }
   }
   Q.drops = Q.drops.filter(d => !d.got && d.y < VH + 30);
-  if (Q.phase === 'play' && O.crystals >= 3 && !Q.sandbox) { O.crystals -= 3; offerPerks(true); if (Q.phase === 'pick') return; }
+  if (Q.phase === 'play' && O.crystals >= 3) { O.crystals -= 3; offerPerks(true); if (Q.phase === 'pick') return; }
   if (Q.phase === 'play' && !Q.squads.length && !Q.queue.length && !Q.aliens.length && !Q.drops.length && Q.belt <= 0 && !(Q.belt > -8 && Q.rocks.length) && Q.t > 2) {
     if (!Q.sandbox) offerPerks();
     else if (Q.fight !== 'calm') { if (Q.fight === 'mix') O.wave++; beginWave(); }
@@ -6048,7 +6048,7 @@ function drawRocks() {
 const MEGAS = {
   drones:  { n: 'Seedling squad',  d: 'Mini plants fight beside you',   max: 2 },
   giant:   { n: 'Giant harvest',   d: 'Huge exploding shots',           max: 3 },
-  beam:    { n: 'Solar beam',      d: 'Sunlight that burns through all', max: 3 },
+  beam:    { n: 'Sunbeam',         d: 'Light that wipes out every alien', max: 3 },
   rockets: { n: 'Seed rockets',    d: 'Volleys that hunt aliens',       max: 3 },
   nova:    { n: 'Supernova bloom', d: 'Blasts the whole sky',           max: 3 },
   dome:    { n: 'Bio dome',        d: 'A shield that grows back',       max: 3 }
@@ -6068,27 +6068,52 @@ function runMegas(dt) {
     for (const r of [...Q.rocks]) chip(r, 6);
   }
   if (mega('dome') && !Q.shield && due('dome', 13 - mega('dome') * 3)) Q.shield = 1;
-  if (mega('beam') && Q.beamOn <= 0 && Q.aliens.length && due('beam', 9.5 - mega('beam') * 1.3)) { Q.beamOn = 1.5 + mega('beam') * 0.4; say('SOLAR BEAM!', 1); }
+  // the sunbeam: gathers, then spreads until it has swept the whole sky clean
+  if (mega('beam') && Q.beamOn <= 0 && Q.aliens.some(a => a.y > 30) && due('beam', 24 - mega('beam') * 4)) { Q.beamOn = BEAM_T; Q.beamId = (Q.beamId || 0) + 1; say('SUNBEAM!', 1.6); }
   if (Q.beamOn > 0) {
-    Q.beamOn -= dt; Q.beamTick -= dt;
-    if (Q.beamTick <= 0) {
-      Q.beamTick = 0.15; const half = 34 + mega('beam') * 10, hurtBy = (9 + mega('beam') * 4) * 0.15;
-      for (const a of [...Q.aliens]) if (a.y < PY && Math.abs(a.x - Q.x) < half + a.r * 0.6) { strike(a, hurtBy, 2); juice(a.x, a.y, '255,230,120', 3, 160); }
-      for (const r of [...Q.rocks]) if (r.y < PY && Math.abs(r.x - Q.x) < half + r.r * 0.6) chip(r, hurtBy);
+    Q.beamOn -= dt;
+    const reach = beamReach();
+    if (reach > 0) {
+      for (const a of [...Q.aliens]) {
+        if (a.y < -10 || Math.abs(a.x - Q.x) > reach + a.r) continue;
+        a.shield = 0;
+        if (!a.boss) strike(a, a.hp + 1);
+        else if (a.beamHit !== Q.beamId) { a.beamHit = Q.beamId; strike(a, a.max * 0.5); }   // the mothership takes two
+      }
+      for (const r of [...Q.rocks]) if (r.y > -10 && Math.abs(r.x - Q.x) < reach + r.r) chip(r, 999);
+      Q.bombs = Q.bombs.filter(o => Math.abs(o.x - Q.x) > reach);
     }
   }
 }
+const BEAM_T = 2.2;
+// how far to each side the light has spread: nothing while it gathers, then the whole sky
+const beamReach = () => { const u = clamp((BEAM_T - S.space.beamOn - 0.35) / 0.8, 0, 1); return u > 0 ? 30 + u * u * VW * 1.1 : 0; };
 function drawSunbeam(clock) {
   const Q = S.space;
   if (!(Q.beamOn > 0)) return;
-  const half = (34 + mega('beam') * 10) * Math.min(1, Q.beamOn * 4), top = PY - 60;
+  const age = BEAM_T - Q.beamOn, fade = clamp(Q.beamOn / 0.5, 0, 1), top = PY - 60, reach = beamReach();
+  const core = (age < 0.35 ? 5 + age * 30 : 62) * fade;
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (const [k, col] of [[1.5, 'rgba(255,170,40,.16)'], [1, 'rgba(255,205,70,.3)'], [0.55, 'rgba(255,240,160,.55)'], [0.22, 'rgba(255,255,255,.9)']]) {
-    const w = half * k * (1 + Math.sin(clock * 30 + k * 9) * 0.08); ctx.fillStyle = col; ctx.fillRect(Q.x - w, 0, w * 2, top);
+  if (reach > 0) {                                     // the wall of light, brightest at its leading edges
+    ctx.fillStyle = `rgba(255,200,80,${0.2 * fade})`; ctx.fillRect(Q.x - reach, 0, reach * 2, VH);
+    for (const side of [-1, 1]) {
+      const x = Q.x + side * reach, g = ctx.createLinearGradient(x - side * 90, 0, x, 0);
+      g.addColorStop(0, 'rgba(255,190,60,0)'); g.addColorStop(1, `rgba(255,245,190,${0.8 * fade})`);
+      ctx.fillStyle = g; ctx.fillRect(Math.min(x, x - side * 90), 0, 90, VH);
+    }
+    for (let i = 0; i < 14; i++) {                     // rays fanning out from the plant
+      const a = -Math.PI / 2 + (i - 6.5) * 0.2 + Math.sin(clock * 2 + i) * 0.05;
+      ctx.fillStyle = `rgba(255,225,120,${0.09 * fade})`; ctx.beginPath(); ctx.moveTo(Q.x, top);
+      ctx.lineTo(Q.x + Math.cos(a - 0.04) * VH * 1.3, top + Math.sin(a - 0.04) * VH * 1.3); ctx.lineTo(Q.x + Math.cos(a + 0.04) * VH * 1.3, top + Math.sin(a + 0.04) * VH * 1.3); ctx.fill();
+    }
   }
-  for (let i = 0; i < 18; i++) { const y = top - ((clock * 1500 + i * 97) % (top + 1)); glow('255,235,150', Q.x + Math.sin(i * 12.9) * half, y, 5, 26, 0.9); }
+  for (const [k, col] of [[2.1, 'rgba(255,170,40,.2)'], [1.3, 'rgba(255,205,70,.38)'], [0.7, 'rgba(255,240,160,.65)'], [0.3, 'rgba(255,255,255,.95)']]) {
+    const w = core * k * (1 + Math.sin(clock * 30 + k * 9) * 0.09); ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(Q.x - w, -200, w * 2, top + 200, Math.min(w, 80)); ctx.fill();   // rounded where it leaves the plant
+  }
+  for (let i = 0; i < 26; i++) { const y = top - ((clock * 1600 + i * 97) % (top + 1)); glow('255,235,150', Q.x + Math.sin(i * 12.9) * core * 1.2, y, 5, 28, 0.9 * fade); }
+  if (age > 0.35 && age < 0.65) { ctx.fillStyle = `rgba(255,250,220,${(0.65 - age) * 1.8})`; ctx.fillRect(0, 0, VW, VH); }   // the flash as it breaks out
   ctx.restore();
-  glow('255,220,90', Q.x, top, half * 2.2, half * 1.4);
+  glow('255,220,90', Q.x, top, 70 + core * 1.6, 50 + core, fade);
 }
 function crystalShape(x, y, s) {
   ctx.fillStyle = '#ffd84a'; ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.7, y - s * 0.25); ctx.lineTo(x, y + s); ctx.lineTo(x - s * 0.7, y - s * 0.25); ctx.closePath(); ctx.fill();
@@ -6242,7 +6267,9 @@ function drawBattle() {
       for (let j = 0; j < P.max; j++) { ctx.fillStyle = j < have ? '#ffd36b' : j === have ? '#8fe86a' : '#43527a'; rr(c.x + c.w / 2 - P.max * 13 + j * 26, c.y + 212 * f, 20, 9, 4); ctx.fill(); }
     });
   } else if (Q.msgT > 0) {
-    ctx.fillStyle = '#fff'; ctx.font = '800 30px system-ui, sans-serif'; ctx.fillText(Q.msg, VW / 2, TALL ? VH * 0.3 : 182, VW - 36);
+    ctx.fillStyle = '#fff'; ctx.font = '800 30px system-ui, sans-serif';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(20,14,30,.85)'; ctx.strokeText(Q.msg, VW / 2, TALL ? VH * 0.3 : 182, VW - 36);
+    ctx.fillText(Q.msg, VW / 2, TALL ? VH * 0.3 : 182, VW - 36);
   }
   ctx.textAlign = 'left';
 }
